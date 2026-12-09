@@ -304,10 +304,12 @@ function viewLibrary(params) {
   });
   async function importOnline(i, btn) {
     const x = onlineResults[i];
+    const c = await pickClassify(x.title);
+    if (!c) return;
     btn.disabled = true; btn.textContent = tr('下载中…');
     try {
-      const project = libState.project && libState.project !== '__none' ? libState.project : '';
-      const r = await api.onlineImport(x, project);
+      const r = await api.onlineImport(x, '');
+      await applyClassify([r.id], c);
       toast(r.existed || !r.added ? tr('这篇已经在库里了') : tr('已加入论文库'));
       location.hash = `#/read/${r.id}`;
     } catch (err) {
@@ -320,12 +322,14 @@ function viewLibrary(params) {
   async function uploadFiles(files) {
     const pdfs = [...files].filter(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
     if (!pdfs.length) return toast(tr('只支持 PDF 文件'));
-    const project = libState.project && libState.project !== '__none' ? libState.project : '';
-    let added = 0;
+    const c = await pickClassify(pdfs.length === 1 ? pdfs[0].name : tr('{n} 个 PDF', { n: pdfs.length }));
+    if (!c) return;
+    let added = 0; const ids = [];
     for (const f of pdfs) {
       toast(tr('正在上传 {name}…', { name: f.name }), 1500);
-      try { const r = await api.upload(f, project); if (r.added) added++; } catch (e) { toast(`${f.name}：${e.message}`); }
+      try { const r = await api.upload(f); ids.push(r.id); if (r.added) added++; } catch (e) { toast(`${f.name}：${e.message}`); }
     }
+    await applyClassify(ids, c);
     toast(tr('上传完成：新增 {n} 篇', { n: added }) + (pdfs.length - added ? tr('，{n} 篇已在库里', { n: pdfs.length - added }) : ''));
     renderList();
   }
@@ -343,7 +347,9 @@ function viewLibrary(params) {
     if (act === 'addpath') {
       const p = prompt(tr('输入 PDF 在这台电脑上的完整路径（Mac：在 Finder 里选中文件按 ⌥⌘C 复制路径；Windows：按住 Shift 右键 →「复制为路径」）：'));
       if (!p) return;
-      try { const r = await api.addFile(p); toast(r.added ? tr('已添加') : tr('这篇已经在库里了')); renderList(); } catch (err) { toast(err.message); }
+      const c = await pickClassify(p.replace(/^["']|["']$/g, '').split(/[\\/]/).pop());
+      if (!c) return;
+      try { const r = await api.addFile(p.replace(/^["']|["']$/g, '')); await applyClassify([r.id], c); toast(r.added ? tr('已添加') : tr('这篇已经在库里了')); renderList(); } catch (err) { toast(err.message); }
     }
     if (act === 'bulkapply') {
       const tag = $('.bulktag', view).value.trim(), proj = $('.bulkproj', view).value.trim();
@@ -505,10 +511,6 @@ function viewSettings() {
   main.innerHTML = `
   <div class="page-wrap narrow">
     <h1>${tr('设置')}</h1>
-    <section class="card">
-      <h2>${tr('🌐 语言 / Language')}</h2>
-      <div class="seg-ctl">${[['zh', '中文'], ['en', 'English']].map(([k, v]) => `<button data-lang="${k}" class="${LANG === k ? 'on' : ''}">${v}</button>`).join('')}</div>
-    </section>
     ${store.state.isLocal ? `
     <section class="card">
       <h2>${tr('📱 在 iPad / 手机上使用')}</h2>
@@ -543,8 +545,6 @@ function viewSettings() {
     </section>` : ''}
   </div>`;
   main.onclick = async e => {
-    const lb = e.target.closest('[data-lang]');
-    if (lb && lb.dataset.lang !== LANG) return setLang(lb.dataset.lang);
     const cp = e.target.closest('[data-copy]');
     if (cp) { await navigator.clipboard?.writeText(cp.dataset.copy).catch(() => {}); toast(tr('已复制')); }
     const act = e.target.closest('[data-act]')?.dataset.act;
@@ -567,10 +567,75 @@ function viewSettings() {
   cleanup = () => { main.onclick = null; };
 }
 
+// ================================================================ 添加论文时选择类型 / 项目
+// 返回 { tags, projects }；点「跳过」返回空的；关掉对话框返回 null（取消添加）
+function pickClassify(what) {
+  const pre = { tags: libState.tag && libState.tag !== '__none' ? [libState.tag] : [], projects: libState.project && libState.project !== '__none' ? [libState.project] : [] };
+  const sel = { tags: new Set(pre.tags), projects: new Set(pre.projects) };
+  const opts = { tags: allTags(), projects: allProjects() };
+  const box = document.createElement('div');
+  box.className = 'modal';
+  const group = (k, title, ph) => `
+    <div class="pickgroup" data-k="${k}">
+      <div class="pickhead">${title}</div>
+      <div class="pickchips">${[...new Set([...opts[k], ...sel[k]])].map(v => `<button class="chip${sel[k].has(v) ? ' on' : ''}" data-v="${esc(v)}">${esc(v)}</button>`).join('') || `<span class="muted small">${tr('还没有，在下面新建一个')}</span>`}</div>
+      <input class="picknew" placeholder="${ph}" enterkeyhint="done">
+    </div>`;
+  box.innerHTML = `<div class="modalcard" role="dialog" aria-modal="true">
+    <div class="modalhead"><b>${tr('添加到论文库')}</b><span class="muted small">${esc(what)}</span><button class="btn ghost icon sm" data-x>×</button></div>
+    ${group('tags', tr('类型（可以多选）'), tr('＋ 新类型，输入后按回车'))}
+    ${group('projects', tr('项目（可以多选）'), tr('＋ 新项目，输入后按回车'))}
+    <div class="modalfoot"><button class="btn ghost" data-skip>${tr('跳过')}</button><button class="btn primary" data-ok>${tr('添加')}</button></div>
+  </div>`;
+  document.body.appendChild(box);
+  return new Promise(resolve => {
+    const done = v => { box.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
+    const addNew = inp => {
+      const g = inp.closest('.pickgroup'), k = g.dataset.k;
+      const vals = inp.value.split(/[,，]/).map(s => s.trim()).filter(Boolean);
+      for (const v of vals) {
+        sel[k].add(v);
+        let c = [...g.querySelectorAll('.chip')].find(c => c.dataset.v === v);
+        if (!c) { g.querySelector('.pickchips .muted')?.remove(); g.querySelector('.pickchips').insertAdjacentHTML('beforeend', `<button class="chip on" data-v="${esc(v)}">${esc(v)}</button>`); }
+        else c.classList.add('on');
+      }
+      inp.value = '';
+    };
+    const onKey = e => {
+      if (e.key === 'Escape') { e.stopPropagation(); done(null); }
+      if (e.key === 'Enter' && e.target.matches('.picknew')) { e.preventDefault(); e.stopPropagation(); if (e.target.value.trim()) addNew(e.target); else box.querySelector('[data-ok]').click(); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    box.onclick = e => {
+      if (e.target === box || e.target.closest('[data-x]')) return done(null);
+      if (e.target.closest('[data-skip]')) return done({ tags: [], projects: [] });
+      const chip = e.target.closest('.chip');
+      if (chip) { const k = chip.closest('.pickgroup').dataset.k; chip.classList.toggle('on'); chip.classList.contains('on') ? sel[k].add(chip.dataset.v) : sel[k].delete(chip.dataset.v); return; }
+      if (e.target.closest('[data-ok]')) {
+        box.querySelectorAll('.picknew').forEach(i => i.value.trim() && addNew(i)); // 输入了但没按回车的也算
+        done({ tags: [...sel.tags], projects: [...sel.projects] });
+      }
+    };
+    setTimeout(() => box.querySelector('.picknew')?.focus({ preventScroll: true }), 50);
+  });
+}
+async function applyClassify(ids, c) {
+  ids = ids.filter(Boolean);
+  if (!ids.length || !c || (!c.tags.length && !c.projects.length)) return;
+  await api.bulk({ ids, addTags: c.tags, addProjects: c.projects });
+}
+
 // ================================================================ 启动
 async function start() {
   document.querySelectorAll('[data-i18n]').forEach(e => { e.textContent = tr(e.textContent.trim()); });
   document.title = tr('读论文');
+  // 右上角的中 / EN 切换
+  const lang = document.createElement('div');
+  lang.className = 'langbtn';
+  lang.title = 'Language / 语言';
+  lang.innerHTML = [['zh', '中'], ['en', 'EN']].map(([k, v]) => `<button data-lang="${k}" class="${LANG === k ? 'on' : ''}">${v}</button>`).join('');
+  lang.onclick = e => { const b = e.target.closest('[data-lang]'); if (b && b.dataset.lang !== LANG) setLang(b.dataset.lang); };
+  document.body.appendChild(lang);
   try { await Promise.all([api.load(), api.loadVocab()]); }
   catch (e) { main.innerHTML = `<div class="empty">${tr('连不上服务器：')}${esc(e.message)}<br>${tr('请确认电脑上的服务正在运行。')}</div>`; return; }
   window.addEventListener('hashchange', route);

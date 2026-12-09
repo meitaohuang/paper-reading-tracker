@@ -206,7 +206,15 @@ const EN = {
     '<div class="empty" style="margin-top:20vh">Paper Reader has quit. You can close this page.<br>Double-click the app icon to start it again.</div>',
   '连不上服务器：': 'Can’t reach the server: ',
   '请确认电脑上的服务正在运行。': 'Make sure Paper Reader is running on your computer.',
-  '🌐 语言 / Language': '🌐 Language / 语言',
+  // 添加论文时选择分类 / classify when adding
+  '添加到论文库': 'Add to library',
+  '类型（可以多选）': 'Tags (pick any)',
+  '项目（可以多选）': 'Projects (pick any)',
+  '＋ 新类型，输入后按回车': '＋ New tag, press Enter',
+  '＋ 新项目，输入后按回车': '＋ New project, press Enter',
+  '还没有，在下面新建一个': 'None yet. Create one below',
+  '跳过': 'Skip',
+  '{n} 个 PDF': '{n} PDFs',
 
   // ---- 阅读器 / reader
   '要解决什么问题？': 'What problem does it solve?',

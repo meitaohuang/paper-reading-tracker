@@ -18,6 +18,7 @@ A self-hosted paper reading tracker: multi-color PDF highlights, comments, quest
   - 支持双指缩放；电脑上可以用快捷键：`1`–`4` 高亮，`C` 评论，`Q` 问题，`W` 生词。
 - **论文库**
   - 论文可以从三个地方来：扫描文件夹（可以设多个，子文件夹会自动变成类型标签）、上传或拖入 PDF、添加单个本地文件。
+  - 添加论文（上传、拖入、在线下载）时可以直接选已有的类型和项目，也可以当场新建。
   - 每篇论文可以设置类型标签、项目、阅读状态、评分；支持搜索、筛选和批量操作。
   - 标题和作者会自动从 PDF 里识别。
 - **在线找论文**
@@ -26,7 +27,7 @@ A self-hosted paper reading tracker: multi-color PDF highlights, comments, quest
 - **笔记**：每篇论文有一个固定的笔记模板：问题、方法、结论、局限、启发、生词。
 - **总览**：今天和本周的阅读时长、连续阅读天数、阅读热力图、按类型和项目统计读了多少篇、待解决的问题。
 - **批注汇总**：所有论文的问题、评论、高亮集中在一个页面，还有生词本，可以导出 CSV。
-- **中文 / English 界面**：在「设置」里切换，默认跟随浏览器语言。
+- **中文 / English 界面**：点页面右上角的「中 / EN」切换，默认跟随浏览器语言。
 - **iPad / 手机**：和电脑连同一个 Wi‑Fi，用浏览器打开就能用，可以“添加到主屏幕”，像 App 一样打开。用访问密钥保护，别人进不来。
 
 | 总览 | 论文库 |
@@ -185,6 +186,7 @@ Docker 镜像默认开启 `REQUIRE_KEY=1`，所有访问都需要密钥。
   - Mark unfamiliar words with a translation or gloss. The word gets a subtle dotted underline, and the translation pops up when you hover (or tap on iPad).
 - **Library**:
   - Add papers by watching folders (subfolders become tags), uploading or dragging in PDFs, or pointing to local files.
+  - When adding a paper, pick existing tags and projects or create new ones on the spot.
   - Organize with tags, projects, status (to read / reading / done) and ratings.
   - Search and bulk-edit.
 - **Find papers online**: search by title, arXiv ID, DOI or URL (arXiv + OpenAlex). Open-access PDFs are downloaded into your library in one click.
@@ -203,7 +205,7 @@ Docker 镜像默认开启 `REQUIRE_KEY=1`，所有访问都需要密钥。
 
 Configuration is done through environment variables or a `.env` file (see the table above and `.env.example`). If you expose it on the internet, put it behind an HTTPS reverse proxy and set `REQUIRE_KEY=1`.
 
-The interface is available in English and Chinese. It follows your browser language by default; switch it in *Settings → Language*.
+The interface is available in English and Chinese. It follows your browser language by default; switch it with the *中 / EN* button in the top-right corner.
 
 ![Reader](docs/reader-en.png)
 
