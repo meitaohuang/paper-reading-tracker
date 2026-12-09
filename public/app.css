@@ -391,3 +391,12 @@ body.in-reader .langbtn { display: none; }
 .sw-btn { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; background: var(--c); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12); cursor: pointer; padding: 0; }
 .sw-btn.on { box-shadow: 0 0 0 2px var(--text); }
 @media (max-width: 520px) { .hledit { grid-template-columns: 1fr 44px; } .hledit .preview { grid-column: 1 / -1; } .hledit .presets { grid-column: 1 / -1; } }
+.hlsub { margin: 16px 0 0; font-size: 13px; color: var(--muted); font-weight: 600; }
+.typeedit { grid-template-columns: 120px 1fr 44px; }
+.typeedit .preview { cursor: default; }
+.typeedit [data-reset] { justify-self: start; }
+.hlrow .selbtn { cursor: default; }
+.hlsub { margin: 16px 0 0; font-size: 13px; color: var(--muted); font-weight: 600; }
+.typeedit .preview { cursor: default; justify-self: start; }
+.typeedit [data-reset] { justify-self: start; }
+.hlrow .selbtn { cursor: default; }

@@ -591,6 +591,11 @@ async function handle(req, res) {
     if (Array.isArray(body.folders)) db.config.folders = body.folders.map(f => String(f).trim()).filter(Boolean);
     if (typeof body.uploadDir === 'string' && body.uploadDir.trim()) db.config.uploadDir = body.uploadDir.trim();
     if (Array.isArray(body.highlightColors)) db.config.highlightColors = body.highlightColors;
+    if (body.typeColors && typeof body.typeColors === 'object') {
+      const tc = {};
+      for (const k of ['comment', 'question', 'word']) if (/^#[0-9a-f]{6}$/i.test(body.typeColors[k] || '')) tc[k] = body.typeColors[k];
+      db.config.typeColors = tc;
+    }
     save();
     return send(res, 200, db.config);
   }

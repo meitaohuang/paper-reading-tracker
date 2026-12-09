@@ -63,8 +63,17 @@ export async function applyClassify(ids, c) {
 
 // ---------------------------------------------------------------- 修改 4 种高亮颜色和它们的含义
 const PRESETS = ['#f7d046', '#7bd389', '#f5a25d', '#b79cf2', '#7cc4f5', '#f48fb1', '#a0a0a0', '#4db6ac', '#e57373', '#5c6bc0'];
+const TYPE_ROWS = [['comment', '💬 评论', '#257de0'], ['question', '❓ 问题', '#e5484d'], ['word', '译 生词', '#0e9384']];
 export function editHlColors() {
   const cur = store.state.config.highlightColors.map(h => ({ ...h }));
+  const tc = Object.fromEntries(TYPE_ROWS.map(([k, , d]) => [k, store.state.config.typeColors?.[k] || d]));
+  const typeRow = ([k, label, d]) => `
+    <div class="hledit typeedit" data-t="${k}">
+      <span class="selbtn preview" style="--c:${tc[k]}">${tr(label)}</span>
+      <button class="btn ghost sm" data-reset="${d}">${tr('恢复默认')}</button>
+      <input type="color" class="hlcolor" value="${tc[k]}" title="${tr('自选颜色')}">
+      <div class="presets">${[d, ...PRESETS.filter(p => p !== d)].map(p => `<button class="sw-btn${p === tc[k] ? ' on' : ''}" data-color="${p}" style="--c:${p}" title="${p}"></button>`).join('')}</div>
+    </div>`;
   const box = document.createElement('div');
   box.className = 'modal';
   const row = (h, i) => `
@@ -75,9 +84,11 @@ export function editHlColors() {
       <div class="presets">${PRESETS.map(p => `<button class="sw-btn${p === h.color ? ' on' : ''}" data-color="${p}" style="--c:${p}" title="${p}"></button>`).join('')}</div>
     </div>`;
   box.innerHTML = `<div class="modalcard" role="dialog" aria-modal="true" style="width:min(560px,100%)">
-    <div class="modalhead"><b>🖍 ${tr('修改高亮颜色和含义')}</b><span class="muted"></span><button class="btn ghost icon sm" data-x>×</button></div>
+    <div class="modalhead"><b>🖍 ${tr('修改批注颜色')}</b><span class="muted"></span><button class="btn ghost icon sm" data-x>×</button></div>
     <p class="muted small">${tr('给每种颜色起一个名字（比如「重点」「方法」「没看懂」），选中文字时按钮上就会显示这个名字。已经画好的高亮会跟着换颜色。')}</p>
     ${cur.map(row).join('')}
+    <h4 class="hlsub">${tr('评论、问题和生词的颜色')}</h4>
+    ${TYPE_ROWS.map(typeRow).join('')}
     <div class="modalfoot"><button class="btn ghost" data-x>${tr('取消')}</button><button class="btn primary" data-ok>${tr('保存')}</button></div>
   </div>`;
   document.body.appendChild(box);
@@ -88,11 +99,19 @@ export function editHlColors() {
     r.querySelectorAll('.sw-btn').forEach(b => b.classList.toggle('on', b.dataset.color === cur[i].color));
     r.querySelector('.hlcolor').value = cur[i].color;
   };
+  const refreshType = k => {
+    const r = box.querySelector(`.typeedit[data-t="${k}"]`);
+    r.querySelector('.preview').style.setProperty('--c', tc[k]);
+    r.querySelectorAll('.sw-btn').forEach(b => b.classList.toggle('on', b.dataset.color === tc[k]));
+    r.querySelector('.hlcolor').value = tc[k];
+  };
   return new Promise(resolve => {
     const done = v => { box.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
     const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } };
     document.addEventListener('keydown', onKey, true);
     box.oninput = e => {
+      const tk = e.target.closest('.typeedit')?.dataset.t;
+      if (tk) { tc[tk] = e.target.value; return refreshType(tk); }
       const i = Number(e.target.closest('.hledit')?.dataset.i);
       if (Number.isNaN(i)) return;
       if (e.target.matches('.hlcolor')) cur[i].color = e.target.value;
@@ -100,6 +119,9 @@ export function editHlColors() {
     };
     box.onclick = async e => {
       if (e.target === box || e.target.closest('[data-x]')) return done(false);
+      const tk = e.target.closest('.typeedit')?.dataset.t;
+      const pick = e.target.closest('[data-color], [data-reset]');
+      if (tk && pick) { tc[tk] = pick.dataset.color || pick.dataset.reset; return refreshType(tk); }
       const sw = e.target.closest('.sw-btn');
       if (sw) { const i = Number(sw.closest('.hledit').dataset.i); cur[i].color = sw.dataset.color; refresh(i); return; }
       if (e.target.closest('[data-ok]')) {
@@ -109,7 +131,7 @@ export function editHlColors() {
           // 名字没改就保留原来的（默认名字在中英文界面下都能正确显示）
           return { ...h, label: !name || name === tr(orig[i].label) ? orig[i].label : name };
         });
-        await api.config({ highlightColors: colors });
+        await api.config({ highlightColors: colors, typeColors: tc });
         toast(tr('已保存'));
         done(true);
       }

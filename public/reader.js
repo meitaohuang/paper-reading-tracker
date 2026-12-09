@@ -6,10 +6,12 @@ import { api, store, esc, STATUS, annsOf, progressOf, fmtMin, toast, toastUndo, 
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/legacy/build/pdf.worker.mjs';
 
+export const TYPE_DEFAULTS = { comment: '#257de0', question: '#e5484d', word: '#0e9384' };
+const typeColor = k => store.state.config.typeColors?.[k] || TYPE_DEFAULTS[k];
 export const ANN_TYPES = {
-  comment: { label: tr('评论'), color: '#257de0', icon: '💬' },
-  question: { label: tr('问题'), color: '#e5484d', icon: '❓' },
-  word: { label: tr('生词'), color: '#0e9384', icon: tr('译') },
+  comment: { label: tr('评论'), get color() { return typeColor('comment'); }, icon: '💬' },
+  question: { label: tr('问题'), get color() { return typeColor('question'); }, icon: '❓' },
+  word: { label: tr('生词'), get color() { return typeColor('word'); }, icon: tr('译') },
 };
 export const hlColors = () => store.state.config.highlightColors;
 export const colorOf = a => (a.type === 'highlight' ? hlColors().find(c => c.key === a.color)?.color || '#f7d046' : ANN_TYPES[a.type].color);

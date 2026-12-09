@@ -565,9 +565,10 @@ function viewSettings() {
       }).join('')}</div>
     </section>
     <section class="card">
-      <h2>${tr('🖍 高亮颜色的含义')}</h2>
-      <p class="muted">${tr('评论固定用 {blue}蓝色，问题固定用 {red}红色。下面 4 种高亮色可以自己定义含义和颜色。', { blue: `<span class="sw" style="--c:${ANN_TYPES.comment.color}"></span>`, red: `<span class="sw" style="--c:${ANN_TYPES.question.color}"></span>` })}</p>
-      <div class="hlrow">${c.highlightColors.map((h, i) => `<span class="hlbtn" style="--c:${h.color};--ink:${inkOn(h.color)}">${esc(tr(h.label))}<kbd>${i + 1}</kbd></span>`).join('')}</div>
+      <h2>${tr('🖍 批注颜色')}</h2>
+      <p class="muted">${tr('4 种高亮色的名字和颜色，以及评论、问题、生词的颜色，都可以自己改。')}</p>
+      <div class="hlrow">${c.highlightColors.map((h, i) => `<span class="hlbtn" style="--c:${h.color};--ink:${inkOn(h.color)}">${esc(tr(h.label))}<kbd>${i + 1}</kbd></span>`).join('')}
+        <span class="selbtn" style="--c:${ANN_TYPES.comment.color}">${tr('💬 评论')}</span><span class="selbtn" style="--c:${ANN_TYPES.question.color}">${tr('❓ 问题')}</span><span class="selbtn" style="--c:${ANN_TYPES.word.color}">${tr('译 生词')}</span></div>
       <button class="btn primary" data-act="editcolors">⚙ ${tr('修改颜色和含义')}</button>
     </section>
     <section class="card">

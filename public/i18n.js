@@ -240,6 +240,11 @@ const EN = {
   '移除选中的论文': 'Remove selected papers',
 
   // 高亮颜色 / highlight colors
+  '修改批注颜色': 'Edit annotation colors',
+  '🖍 批注颜色': '🖍 Annotation colors',
+  '评论、问题和生词的颜色': 'Comment, question and word colors',
+  '恢复默认': 'Default',
+  '4 种高亮色的名字和颜色，以及评论、问题、生词的颜色，都可以自己改。': 'You can change the names and colors of the 4 highlights, and the colors of comments, questions and words.',
   '修改高亮颜色和含义': 'Edit highlight colors & names',
   '修改颜色和含义': 'Edit colors & names',
   '这个颜色代表什么': 'What this color means',

@@ -11,7 +11,7 @@ A self-hosted paper reading tracker: multi-color PDF highlights, comments, quest
 ## 功能
 
 - **阅读与批注**
-  - 选中文字后，可以用 4 种颜色高亮，或者写 💬 评论、❓ 问题。每个颜色按钮上直接写着它的含义（默认是「重点 / 方法 / 实验/结果 / 没看懂」），颜色和名字都可以点 ⚙ 自己改。
+  - 选中文字后，可以用 4 种颜色高亮，或者写 💬 评论、❓ 问题。每个颜色按钮上直接写着它的含义（默认是「重点 / 方法 / 实验/结果 / 没看懂」），颜色和名字都可以点 ⚙ 自己改；评论、问题、生词的颜色也可以改。
   - 问题可以补上答案，并标记为“已解决”。
   - **译 生词**：选中不认识的单词，写下翻译。平时单词下面只有一条点线标记，不会挡住原文；鼠标放上去（iPad 上点一下）就会显示翻译。也可以点工具栏的「译」一直显示所有翻译。
   - 自动记住读到第几页，并统计阅读时长。
@@ -183,7 +183,7 @@ Docker 镜像默认开启 `REQUIRE_KEY=1`，所有访问都需要密钥。
 **Paper Reading Tracker** is a small self-hosted web app for reading research papers every day.
 
 - **Read & annotate PDFs**:
-  - Highlight in 4 colors. Each color button shows its meaning; click ⚙ to change the colors and names.
+  - Highlight in 4 colors. Each color button shows its meaning; click ⚙ to change the colors and names, and the colors of comments, questions and words.
   - Add comments and questions in distinct colors. Questions can be answered and marked as resolved.
   - Mark unfamiliar words with a translation or gloss. The word gets a subtle dotted underline, and the translation pops up when you hover (or tap on iPad).
 - **Library**:
