@@ -1,3 +1,4 @@
+import { tr, trMsg } from './i18n.js';
 // 与本地服务器通信 + 全局状态
 export const store = { state: null, vocab: {}, listeners: new Set() };
 
@@ -8,7 +9,7 @@ async function req(method, url, body, raw) {
   const r = await fetch(url, opts);
   const isJson = (r.headers.get('content-type') || '').includes('json');
   const data = isJson ? await r.json() : await r.text();
-  if (!r.ok) throw new Error((data && data.error) || data || `请求失败 ${r.status}`);
+  if (!r.ok) throw new Error(trMsg((data && data.error) || data || `${tr('请求失败')} ${r.status}`));
   return data;
 }
 
@@ -71,10 +72,10 @@ export function cleanWord(t) {
   return s;
 }
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export const STATUS = { unread: '待读', reading: '在读', done: '已读' };
+export const STATUS = { unread: tr('待读'), reading: tr('在读'), done: tr('已读') };
 export const annsOf = paperId => Object.values(store.state.annotations).filter(a => a.paperId === paperId);
 export const progressOf = p => (p.numPages ? Math.round((Math.min(p.maxPage || 0, p.numPages) / p.numPages) * 100) : 0);
-export const fmtMin = s => { const m = Math.round((s || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)} 小时 ${m % 60} 分` : `${m} 分钟`; };
+export const fmtMin = s => { const m = Math.round((s || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)} ${tr('小时')} ${m % 60} ${tr('分')}` : `${m} ${tr('分钟')}`; };
 export const allTags = () => [...new Set(Object.values(store.state.papers).flatMap(p => p.tags))].sort();
 export const allProjects = () => [...new Set(Object.values(store.state.papers).flatMap(p => p.projects))].sort();
 

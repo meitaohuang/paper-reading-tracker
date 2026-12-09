@@ -2,7 +2,7 @@
 
 **一个自己部署的论文阅读管理工具：PDF 多色高亮、评论、问题、生词翻译，加上论文库管理和阅读统计。电脑和 iPad 共用同一份数据，所有内容都在你自己的电脑上。**
 
-A self-hosted paper reading tracker: multi-color PDF highlights, comments, questions and inline vocabulary translations, plus a paper library and reading stats. Use it on your computer and on your iPad over Wi‑Fi — all data stays on your machine. *(The UI is in Chinese; see [English](#english) below.)*
+A self-hosted paper reading tracker: multi-color PDF highlights, comments, questions and inline vocabulary translations, plus a paper library and reading stats. Use it on your computer and on your iPad over Wi‑Fi — all data stays on your machine. *(中文 / English interface — see [English](#english) below.)*
 
 **👉 [下载安装（Mac / Windows，不需要懂电脑）](#安装不需要懂电脑3-分钟)**
 
@@ -13,7 +13,7 @@ A self-hosted paper reading tracker: multi-color PDF highlights, comments, quest
 - **阅读与批注**
   - 选中文字后，可以用 4 种颜色高亮（每种颜色的含义可以自定义），或者写 💬 评论、❓ 问题。
   - 问题可以补上答案，并标记为“已解决”。
-  - **译 生词**：选中不认识的单词，写下翻译，翻译会直接显示在 PDF 里这个单词的上方。
+  - **译 生词**：选中不认识的单词，写下翻译。平时单词下面只有一条点线标记，不会挡住原文；鼠标放上去（iPad 上点一下）就会显示翻译。也可以点工具栏的「译」一直显示所有翻译。
   - 自动记住读到第几页，并统计阅读时长。
   - 支持双指缩放；电脑上可以用快捷键：`1`–`4` 高亮，`C` 评论，`Q` 问题，`W` 生词。
 - **论文库**
@@ -26,6 +26,7 @@ A self-hosted paper reading tracker: multi-color PDF highlights, comments, quest
 - **笔记**：每篇论文有一个固定的笔记模板：问题、方法、结论、局限、启发、生词。
 - **总览**：今天和本周的阅读时长、连续阅读天数、阅读热力图、按类型和项目统计读了多少篇、待解决的问题。
 - **批注汇总**：所有论文的问题、评论、高亮集中在一个页面，还有生词本，可以导出 CSV。
+- **中文 / English 界面**：在「设置」里切换，默认跟随浏览器语言。
 - **iPad / 手机**：和电脑连同一个 Wi‑Fi，用浏览器打开就能用，可以“添加到主屏幕”，像 App 一样打开。用访问密钥保护，别人进不来。
 
 | 总览 | 论文库 |
@@ -181,7 +182,7 @@ Docker 镜像默认开启 `REQUIRE_KEY=1`，所有访问都需要密钥。
 - **Read & annotate PDFs**:
   - Highlight in 4 colors with your own meaning for each color.
   - Add comments and questions in distinct colors. Questions can be answered and marked as resolved.
-  - Translate unknown words: the translation is shown right above the word on the page.
+  - Mark unfamiliar words with a translation or gloss. The word gets a subtle dotted underline, and the translation pops up when you hover (or tap on iPad).
 - **Library**:
   - Add papers by watching folders (subfolders become tags), uploading or dragging in PDFs, or pointing to local files.
   - Organize with tags, projects, status (to read / reading / done) and ratings.
@@ -200,7 +201,13 @@ Docker 镜像默认开启 `REQUIRE_KEY=1`，所有访问都需要密钥。
 
 **Docker:** edit `ACCESS_KEY` in `docker-compose.yml`, then run `docker compose up -d`.
 
-Configuration is done through environment variables or a `.env` file (see the table above and `.env.example`). If you expose it on the internet, put it behind an HTTPS reverse proxy and set `REQUIRE_KEY=1`. The UI is currently Chinese-only; translations are welcome.
+Configuration is done through environment variables or a `.env` file (see the table above and `.env.example`). If you expose it on the internet, put it behind an HTTPS reverse proxy and set `REQUIRE_KEY=1`.
+
+The interface is available in English and Chinese. It follows your browser language by default; switch it in *Settings → Language*.
+
+![Reader](docs/reader-en.png)
+
+![Dashboard](docs/dashboard-en.png)
 
 ## License
 

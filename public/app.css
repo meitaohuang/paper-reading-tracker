@@ -288,15 +288,17 @@ blockquote { margin: 6px 0; padding: 6px 10px; background: color-mix(in srgb, va
 .vocabstat { font-size: 12.5px; padding: 5px 8px; border-radius: 6px; margin: 4px 0 2px; line-height: 1.5; }
 .vocabstat.in { background: #eef3fb; color: #2a5a96; }
 .vocabstat.add { background: #e8f6f3; color: #0b6b60; }
-/* 生词：单词下方点线，翻译显示在单词上方 */
-.hl-word { border-bottom: 2px dotted var(--c); background: color-mix(in srgb, var(--c) 8%, transparent); }
+/* 生词：平时只有点线 + 浅色底，鼠标放上去（iPad 点一下）才在上方显示翻译 */
+.hl-word { border-bottom: 2px dotted var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); transition: background .12s; }
+.hl-word.hover { background: color-mix(in srgb, var(--c) 30%, transparent); }
 .trans {
-  position: absolute; z-index: 4; pointer-events: auto; cursor: pointer; white-space: nowrap; line-height: 1.15; margin-bottom: 0.1em;
-  color: #0b6b60; background: rgb(255 255 255 / 0.92); border: 1px solid rgb(14 147 132 / 0.35); border-radius: 0.3em; padding: 0 0.3em;
-  font-family: -apple-system, "PingFang SC", sans-serif; font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  position: absolute; z-index: 4; pointer-events: none; cursor: pointer; white-space: nowrap; line-height: 1.15; margin-bottom: 0.15em;
+  color: #fff; background: #0b6b60; border-radius: 0.3em; padding: 0.05em 0.4em;
+  font-family: -apple-system, "PingFang SC", sans-serif; font-weight: 600; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+  opacity: 0; transform: translateY(3px); transition: opacity .12s, transform .12s;
 }
-.trans:hover { background: #fff; border-color: #0e9384; }
-.hide-trans .trans { display: none; }
+.trans.show, .show-all-trans .trans { opacity: 1; transform: none; pointer-events: auto; }
+.show-all-trans .trans:not(.show) { color: #0b6b60; background: rgb(255 255 255 / 0.92); border: 1px solid rgb(14 147 132 / 0.35); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
 .transtoggle { font-weight: 700; color: var(--muted); }
 .transtoggle.on { color: #0e9384; background: rgb(14 147 132 / 0.1); }
 .annword { font-size: 14.5px; line-height: 1.5; }

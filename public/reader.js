@@ -1,30 +1,31 @@
 // PDF 阅读器：多色高亮 / 评论 / 问题 / 进度 / 阅读计时
 import * as pdfjsLib from '/vendor/pdfjs/legacy/build/pdf.mjs';
+import { tr } from './i18n.js';
 import { api, store, esc, STATUS, annsOf, progressOf, fmtMin, toast, debounce, allTags, allProjects, norm, cleanWord } from './api.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/legacy/build/pdf.worker.mjs';
 
 export const ANN_TYPES = {
-  comment: { label: '评论', color: '#257de0', icon: '💬' },
-  question: { label: '问题', color: '#e5484d', icon: '❓' },
-  word: { label: '生词', color: '#0e9384', icon: '译' },
+  comment: { label: tr('评论'), color: '#257de0', icon: '💬' },
+  question: { label: tr('问题'), color: '#e5484d', icon: '❓' },
+  word: { label: tr('生词'), color: '#0e9384', icon: tr('译') },
 };
 export const hlColors = () => store.state.config.highlightColors;
 export const colorOf = a => (a.type === 'highlight' ? hlColors().find(c => c.key === a.color)?.color || '#f7d046' : ANN_TYPES[a.type].color);
-export const labelOf = a => (a.type === 'highlight' ? `高亮 · ${hlColors().find(c => c.key === a.color)?.label || ''}` : ANN_TYPES[a.type].label);
+export const labelOf = a => (a.type === 'highlight' ? `${tr('高亮 ·')} ${tr(hlColors().find(c => c.key === a.color)?.label || '')}` : ANN_TYPES[a.type].label);
 
 const NOTE_FIELDS = [
-  ['problem', '要解决什么问题？'],
-  ['method', '核心方法 / 创新点'],
-  ['results', '实验与结论'],
-  ['limits', '局限 / 可以改进的地方'],
-  ['takeaways', '对我的启发（和我的项目有什么关系）'],
-  ['vocab', '生词 / 术语'],
+  ['problem', tr('要解决什么问题？')],
+  ['method', tr('核心方法 / 创新点')],
+  ['results', tr('实验与结论')],
+  ['limits', tr('局限 / 可以改进的地方')],
+  ['takeaways', tr('对我的启发（和我的项目有什么关系）')],
+  ['vocab', tr('生词 / 术语')],
 ];
 
 export async function openReader(root, paperId, { annId } = {}) {
   const paper = store.state.papers[paperId];
-  if (!paper) { root.innerHTML = `<div class="empty">找不到这篇论文。<a href="#/library">返回论文库</a></div>`; return () => {}; }
+  if (!paper) { root.innerHTML = `<div class="empty">${tr('找不到这篇论文。')}<a href="#/library">${tr('返回论文库')}</a></div>`; return () => {}; }
 
   const wide = () => window.innerWidth >= 1100;
   let sideOpen = wide();
@@ -34,28 +35,28 @@ export async function openReader(root, paperId, { annId } = {}) {
   root.innerHTML = `
   <div class="reader">
     <header class="rbar">
-      <a class="btn ghost icon" href="#/library" title="返回论文库">←</a>
+      <a class="btn ghost icon" href="#/library" title="${tr('返回论文库')}">←</a>
       <div class="rtitle" title="${esc(paper.title)}">${esc(paper.title)}</div>
       <div class="rtools">
         <span class="pageinfo"><input class="pageinput" inputmode="numeric" value="1"> / <span class="pagecount">…</span></span>
-        <button class="btn ghost icon" data-act="zoomout" title="缩小">−</button>
-        <button class="btn ghost zoomlabel" data-act="fit" title="适应宽度">100%</button>
-        <button class="btn ghost icon" data-act="zoomin" title="放大">+</button>
+        <button class="btn ghost icon" data-act="zoomout" title="${tr('缩小')}">−</button>
+        <button class="btn ghost zoomlabel" data-act="fit" title="${tr('适应宽度')}">100%</button>
+        <button class="btn ghost icon" data-act="zoomin" title="${tr('放大')}">+</button>
         <select class="statussel">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-        <button class="btn ghost transtoggle" data-act="trans" title="显示/隐藏生词翻译">译</button>
-        <button class="btn ghost" data-act="side" title="侧边栏">☰ 批注</button>
+        <button class="btn ghost transtoggle" data-act="trans" title="${tr('一直显示所有生词翻译（关闭时鼠标放到生词上才显示）')}">${tr('译')}</button>
+        <button class="btn ghost" data-act="side" title="${tr('侧边栏')}">${tr('☰ 批注')}</button>
       </div>
     </header>
     <div class="rbody">
-      <div class="viewer"><div class="pages"></div><div class="loading">正在打开 PDF…</div></div>
+      <div class="viewer"><div class="pages"></div><div class="loading">${tr('正在打开 PDF…')}</div></div>
       <aside class="rside">
         <div class="tabs">
-          <button data-tab="anns">批注</button><button data-tab="notes">笔记</button><button data-tab="info">信息</button>
+          <button data-tab="anns">${tr('批注')}</button><button data-tab="notes">${tr('笔记')}</button><button data-tab="info">${tr('信息')}</button>
         </div>
         <div class="sidebody"></div>
       </aside>
     </div>
-    <div class="donebanner hidden">已经读到最后一页了 <button class="btn primary sm" data-act="markdone">标记为已读</button> <button class="btn ghost sm" data-act="closebanner">×</button></div>
+    <div class="donebanner hidden">${tr('已经读到最后一页了')} <button class="btn primary sm" data-act="markdone">${tr('标记为已读')}</button> <button class="btn ghost sm" data-act="closebanner">×</button></div>
   </div>`;
 
   const el = sel => root.querySelector(sel);
@@ -81,7 +82,7 @@ export async function openReader(root, paperId, { annId } = {}) {
       standardFontDataUrl: '/vendor/pdfjs/standard_fonts/',
     }).promise;
   } catch (e) {
-    el('.loading').textContent = `打不开这个 PDF：${e.message}（文件可能被移动或删除，可以回到论文库重新扫描）`;
+    el('.loading').textContent = `${tr('打不开这个 PDF：')}${e.message}${tr('（文件可能被移动或删除，可以回到论文库重新扫描）')}`;
     return () => cleanups.forEach(f => f());
   }
   el('.loading').remove();
@@ -285,8 +286,8 @@ export async function openReader(root, paperId, { annId } = {}) {
   function vocabStatus(a) {
     if (!store.vocabAvailable) return '';
     const v = store.vocab[norm(a.text)];
-    if (v) return `<div class="vocabstat in">📘 词汇本已收录（${esc(v.where)}）：${esc(v.zh)}</div>`;
-    return `<div class="vocabstat add">${a.note.trim() ? '➕ 已自动加入词汇本「论文生词」' : '写好翻译后，会自动加入英语词汇本'}</div>`;
+    if (v) return `<div class="vocabstat in">${tr('📘 词汇本已收录（')}${esc(v.where)}）：${esc(v.zh)}</div>`;
+    return `<div class="vocabstat add">${a.note.trim() ? tr('➕ 已自动加入词汇本「论文生词」') : tr('写好翻译后，会自动加入英语词汇本')}</div>`;
   }
 
   // 取选中文字所在的那句话（加入词汇本时作为例句）
@@ -353,11 +354,11 @@ export async function openReader(root, paperId, { annId } = {}) {
 
   function selbarHtml() {
     return `
-      ${hlColors().map(c => `<button class="dot" data-hl="${c.key}" style="--c:${c.color}" title="${esc(c.label)}"></button>`).join('')}
+      ${hlColors().map(c => `<button class="dot" data-hl="${c.key}" style="--c:${c.color}" title="${esc(tr(c.label))}"></button>`).join('')}
       <span class="sep"></span>
-      <button class="selbtn" data-new="comment" style="--c:${ANN_TYPES.comment.color}">💬 评论</button>
-      <button class="selbtn" data-new="question" style="--c:${ANN_TYPES.question.color}">❓ 问题</button>
-      <button class="selbtn" data-new="word" style="--c:${ANN_TYPES.word.color}">译 生词</button>`;
+      <button class="selbtn" data-new="comment" style="--c:${ANN_TYPES.comment.color}">${tr('💬 评论')}</button>
+      <button class="selbtn" data-new="question" style="--c:${ANN_TYPES.question.color}">${tr('❓ 问题')}</button>
+      <button class="selbtn" data-new="word" style="--c:${ANN_TYPES.word.color}">${tr('译 生词')}</button>`;
   }
 
   const onSelChange = debounce(() => {
@@ -443,16 +444,46 @@ export async function openReader(root, paperId, { annId } = {}) {
   on(document, 'pointerup', () => pagesEl.querySelectorAll('.textLayer.selecting').forEach(t => t.classList.remove('selecting')));
 
   // ------------------------------------------------------------ 点击已有批注
+  function annAt(e, filter = () => true) {
+    const pageEl = e.target.closest?.('.page');
+    if (!pageEl) return null;
+    const b = pageEl.getBoundingClientRect();
+    const x = (e.clientX - b.left) / b.width, y = (e.clientY - b.top) / b.height, num = Number(pageEl.dataset.page);
+    return annsOf(paperId).find(a => filter(a) && a.rects.some(r => r.page === num && x >= r.x && x <= r.x + r.w && y >= r.y - 0.002 && y <= r.y + r.h + 0.002)) || null;
+  }
+
+  // 生词翻译：平时只显示单词下面的标记，鼠标放上去（iPad 上点一下）才显示翻译
+  let shownTrans = null;
+  function showTransFor(id) {
+    if (shownTrans === id) return;
+    pagesEl.querySelectorAll('.trans.show').forEach(t => t.classList.remove('show'));
+    pagesEl.querySelectorAll('.hl-word.hover').forEach(t => t.classList.remove('hover'));
+    shownTrans = id;
+    if (!id) return;
+    pagesEl.querySelectorAll(`.trans[data-ann="${id}"]`).forEach(t => t.classList.add('show'));
+    pagesEl.querySelectorAll(`.hl-word[data-ann="${id}"]`).forEach(t => t.classList.add('hover'));
+  }
+  let lastPointer = 'mouse', hoverRaf = 0;
+  on(pagesEl, 'pointerdown', e => { lastPointer = e.pointerType; }, { passive: true });
+  on(pagesEl, 'pointermove', e => {
+    if (e.pointerType !== 'mouse' || hoverRaf) return;
+    hoverRaf = requestAnimationFrame(() => {
+      hoverRaf = 0;
+      if (e.target.closest('.trans')) return; // 鼠标移到翻译上时保持显示
+      showTransFor(annAt(e, a => a.type === 'word')?.id || null);
+    });
+  }, { passive: true });
+  on(pagesEl, 'pointerleave', () => showTransFor(null));
+
   on(pagesEl, 'click', e => {
     const m = e.target.closest('.marker, .trans');
     if (m) { openPop(m.dataset.ann); return; }
     const s = window.getSelection();
     if (s && !s.isCollapsed) return;
-    const pageEl = e.target.closest('.page');
-    if (!pageEl) return;
-    const b = pageEl.getBoundingClientRect();
-    const x = (e.clientX - b.left) / b.width, y = (e.clientY - b.top) / b.height, num = Number(pageEl.dataset.page);
-    const hit = annsOf(paperId).find(a => a.rects.some(r => r.page === num && x >= r.x && x <= r.x + r.w && y >= r.y - 0.002 && y <= r.y + r.h + 0.002));
+    const hit = annAt(e);
+    // iPad：第一次点生词只显示翻译，再点翻译才打开编辑
+    if (hit && hit.type === 'word' && lastPointer !== 'mouse' && hit.note.trim() && shownTrans !== hit.id) { hidePop(); showTransFor(hit.id); return; }
+    if (lastPointer !== 'mouse') showTransFor(null);
     if (hit) openPop(hit.id);
     else hidePop();
   });
@@ -464,21 +495,21 @@ export async function openReader(root, paperId, { annId } = {}) {
     popAnn = id;
     hideSelbar();
     const typeBtns = `
-      ${hlColors().map(c => `<button class="dot${a.type === 'highlight' && a.color === c.key ? ' on' : ''}" data-set-hl="${c.key}" style="--c:${c.color}" title="${esc(c.label)}"></button>`).join('')}
+      ${hlColors().map(c => `<button class="dot${a.type === 'highlight' && a.color === c.key ? ' on' : ''}" data-set-hl="${c.key}" style="--c:${c.color}" title="${esc(tr(c.label))}"></button>`).join('')}
       <span class="sep"></span>
-      <button class="chip${a.type === 'comment' ? ' on' : ''}" data-set-type="comment" style="--c:${ANN_TYPES.comment.color}">💬 评论</button>
-      <button class="chip${a.type === 'question' ? ' on' : ''}" data-set-type="question" style="--c:${ANN_TYPES.question.color}">❓ 问题</button>
-      <button class="chip${a.type === 'word' ? ' on' : ''}" data-set-type="word" style="--c:${ANN_TYPES.word.color}">译 生词</button>`;
+      <button class="chip${a.type === 'comment' ? ' on' : ''}" data-set-type="comment" style="--c:${ANN_TYPES.comment.color}">${tr('💬 评论')}</button>
+      <button class="chip${a.type === 'question' ? ' on' : ''}" data-set-type="question" style="--c:${ANN_TYPES.question.color}">${tr('❓ 问题')}</button>
+      <button class="chip${a.type === 'word' ? ' on' : ''}" data-set-type="word" style="--c:${ANN_TYPES.word.color}">${tr('译 生词')}</button>`;
     const isQ = a.type === 'question';
     pop.innerHTML = `
-      <div class="pophead" style="--c:${colorOf(a)}"><span class="poptype">${esc(labelOf(a))}</span><span class="muted">第 ${a.page} 页</span><button class="btn ghost icon sm" data-act="close">×</button></div>
+      <div class="pophead" style="--c:${colorOf(a)}"><span class="poptype">${esc(labelOf(a))}</span><span class="muted">${tr('第 {n} 页', { n: a.page })}</span><button class="btn ghost icon sm" data-act="close">×</button></div>
       <blockquote style="--c:${colorOf(a)}">${esc(a.text)}</blockquote>
       ${a.type === 'word' ? vocabStatus(a) : ''}
-      <textarea class="popnote${a.type === 'word' ? ' oneline' : ''}" rows="${a.type === 'word' ? 1 : 3}" placeholder="${isQ ? '写下你的问题…' : a.type === 'comment' ? '写下你的评论…' : a.type === 'word' ? '输入翻译，按回车完成' : '备注（可选）'}">${esc(a.note)}</textarea>
-      ${isQ ? `<textarea class="popanswer" rows="2" placeholder="弄懂了？写下答案…">${esc(a.answer)}</textarea>
-      <label class="resolve"><input type="checkbox" ${a.resolved ? 'checked' : ''}> 已解决</label>` : ''}
+      <textarea class="popnote${a.type === 'word' ? ' oneline' : ''}" rows="${a.type === 'word' ? 1 : 3}" placeholder="${isQ ? tr('写下你的问题…') : a.type === 'comment' ? tr('写下你的评论…') : a.type === 'word' ? tr('输入翻译，按回车完成') : tr('备注（可选）')}">${esc(a.note)}</textarea>
+      ${isQ ? `<textarea class="popanswer" rows="2" placeholder="${tr('弄懂了？写下答案…')}">${esc(a.answer)}</textarea>
+      <label class="resolve"><input type="checkbox" ${a.resolved ? 'checked' : ''}> ${tr('已解决')}</label>` : ''}
       <div class="poptypes">${typeBtns}</div>
-      <div class="popfoot"><button class="btn danger sm" data-act="del">删除</button><span class="savehint muted"></span></div>`;
+      <div class="popfoot"><button class="btn danger sm" data-act="del">${tr('删除')}</button><span class="savehint muted"></span></div>`;
     pop.classList.remove('hidden');
     positionPop(a);
     if (focus) setTimeout(() => { const t = pop.querySelector('.popnote'); t.focus(); t.select(); }, 50);
@@ -513,7 +544,7 @@ export async function openReader(root, paperId, { annId } = {}) {
     const a = store.state.annotations[popAnn];
     if (!a || (a.note === note && (answer === undefined || a.answer === answer))) return;
     await api.updateAnn(popAnn, answer === undefined ? { note } : { note, answer });
-    const h = pop.querySelector('.savehint'); if (h) h.textContent = '已保存';
+    const h = pop.querySelector('.savehint'); if (h) h.textContent = tr('已保存');
   }, 500);
   function flushPopEdits() { savePop.flush(); }
   on(pop, 'input', e => { if (e.target.matches('textarea')) { pop.querySelector('.savehint').textContent = '…'; savePop(); } });
@@ -529,7 +560,7 @@ export async function openReader(root, paperId, { annId } = {}) {
     const id = popAnn;
     if (b.dataset.act === 'close') return hidePop();
     if (b.dataset.act === 'del') {
-      if (!confirm('删除这条批注？')) return;
+      if (!confirm(tr('删除这条批注？'))) return;
       popAnn = null; pop.classList.add('hidden');
       await api.deleteAnn(id);
       return;
@@ -580,39 +611,39 @@ export async function openReader(root, paperId, { annId } = {}) {
       const list = all.filter(a => annFilter === 'all' || (annFilter === 'open' ? a.type === 'question' && !a.resolved : a.type === annFilter));
       sideBody.innerHTML = `
         <div class="filters">
-          ${[['all', '全部'], ['highlight', '高亮'], ['comment', '评论'], ['question', '问题'], ['open', '未解决'], ['word', '生词']].map(([k, v]) => `<button class="chip${annFilter === k ? ' on' : ''}" data-filter="${k}">${v} <b>${counts[k]}</b></button>`).join('')}
+          ${[['all', tr('全部')], ['highlight', tr('高亮')], ['comment', tr('评论')], ['question', tr('问题')], ['open', tr('未解决')], ['word', tr('生词')]].map(([k, v]) => `<button class="chip${annFilter === k ? ' on' : ''}" data-filter="${k}">${v} <b>${counts[k]}</b></button>`).join('')}
         </div>
-        ${list.length ? '' : `<div class="empty small">${all.length ? '没有符合条件的批注' : '选中 PDF 里的文字，就可以高亮、写评论或者提问题。<br><br>电脑上还可以用快捷键：<kbd>1</kbd>-<kbd>4</kbd> 高亮，<kbd>C</kbd> 评论，<kbd>Q</kbd> 问题，<kbd>W</kbd> 生词。'}</div>`}
+        ${list.length ? '' : `<div class="empty small">${all.length ? tr('没有符合条件的批注') : tr('选中 PDF 里的文字，就可以高亮、写评论或者提问题。<br><br>电脑上还可以用快捷键：<kbd>1</kbd>-<kbd>4</kbd> 高亮，<kbd>C</kbd> 评论，<kbd>Q</kbd> 问题，<kbd>W</kbd> 生词。')}</div>`}
         <div class="annlist">${list.map(a => `
           <div class="annitem${a.type === 'question' && a.resolved ? ' resolved' : ''}" data-ann="${a.id}" style="--c:${colorOf(a)}">
-            <div class="annmeta"><span class="tag" style="--c:${colorOf(a)}">${a.type === 'highlight' ? '■' : ANN_TYPES[a.type].icon} ${esc(labelOf(a))}</span>${a.type === 'question' ? `<span class="qstate">${a.resolved ? '✓ 已解决' : '未解决'}</span>` : ''}<span class="muted">p.${a.page}</span></div>
-            ${a.type === 'word' ? `<div class="annword"><b>${esc(a.text)}</b> <span>${esc(a.note) || '<i class="muted">（还没写翻译）</i>'}</span></div>` : `<div class="annquote">${esc(a.text)}</div>
+            <div class="annmeta"><span class="tag" style="--c:${colorOf(a)}">${a.type === 'highlight' ? '■' : ANN_TYPES[a.type].icon} ${esc(labelOf(a))}</span>${a.type === 'question' ? `<span class="qstate">${a.resolved ? tr('✓ 已解决') : tr('未解决')}</span>` : ''}<span class="muted">p.${a.page}</span></div>
+            ${a.type === 'word' ? `<div class="annword"><b>${esc(a.text)}</b> <span>${esc(a.note) || tr('<i class="muted">（还没写翻译）</i>')}</span></div>` : `<div class="annquote">${esc(a.text)}</div>
             ${a.note ? `<div class="annnote">${esc(a.note)}</div>` : ''}`}
-            ${a.answer ? `<div class="annanswer"><b>答：</b>${esc(a.answer)}</div>` : ''}
+            ${a.answer ? `<div class="annanswer"><b>${tr('答：')}</b>${esc(a.answer)}</div>` : ''}
           </div>`).join('')}</div>`;
     } else if (sideTab === 'notes') {
       sideBody.innerHTML = `<div class="notes">${NOTE_FIELDS.map(([k, label]) => `
         <label>${label}<textarea data-note="${k}" rows="${k === 'vocab' ? 3 : 4}">${esc(p.notes?.[k] || '')}</textarea></label>`).join('')}
-        <div class="muted small">自动保存</div></div>`;
+        <div class="muted small">${tr('自动保存')}</div></div>`;
       sideBody.querySelectorAll('textarea').forEach(autoGrow);
     } else {
       const tags = allTags(), projects = allProjects();
       sideBody.innerHTML = `
         <div class="form">
-          <label>标题<textarea data-f="title" rows="2">${esc(p.title)}</textarea></label>
-          <label>作者<input data-f="authors" value="${esc(p.authors)}"></label>
-          <div class="row2"><label>年份<input data-f="year" inputmode="numeric" value="${esc(p.year || '')}"></label><label>会议/期刊<input data-f="venue" value="${esc(p.venue)}" placeholder="CVPR / SIGCOMM…"></label></div>
-          <label>类型 / 方向标签 <span class="muted">（用逗号分隔）</span><input data-f="tags" list="dl-tags" value="${esc(p.tags.join(', '))}" placeholder="CV, 目标检测, Transformer"></label>
-          <label>所属项目 <span class="muted">（用逗号分隔）</span><input data-f="projects" list="dl-projects" value="${esc(p.projects.join(', '))}" placeholder="毕业论文, 组会"></label>
+          <label>${tr('标题')}<textarea data-f="title" rows="2">${esc(p.title)}</textarea></label>
+          <label>${tr('作者')}<input data-f="authors" value="${esc(p.authors)}"></label>
+          <div class="row2"><label>${tr('年份')}<input data-f="year" inputmode="numeric" value="${esc(p.year || '')}"></label><label>${tr('会议/期刊')}<input data-f="venue" value="${esc(p.venue)}" placeholder="CVPR / SIGCOMM…"></label></div>
+          <label>${tr('类型 / 方向标签')} <span class="muted">${tr('（用逗号分隔）')}</span><input data-f="tags" list="dl-tags" value="${esc(p.tags.join(', '))}" placeholder="${tr('CV, 目标检测, Transformer')}"></label>
+          <label>${tr('所属项目')} <span class="muted">${tr('（用逗号分隔）')}</span><input data-f="projects" list="dl-projects" value="${esc(p.projects.join(', '))}" placeholder="${tr('毕业论文, 组会')}"></label>
           <datalist id="dl-tags">${tags.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
           <datalist id="dl-projects">${projects.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
-          ${p.abstract ? `<details class="absbox"><summary>摘要</summary><p>${esc(p.abstract)}</p></details>` : ''}
-          ${p.url || p.doi ? `<div class="kv"><span>原文</span><b>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">打开原网页 ↗</a>` : ''}${p.doi ? `<br><span class="muted small">DOI ${esc(p.doi)}</span>` : ''}</b></div>` : ''}
-          <label>评分</label><div class="stars">${[1, 2, 3, 4, 5].map(i => `<button data-star="${i}" class="${i <= p.rating ? 'on' : ''}">★</button>`).join('')}</div>
-          <div class="kv"><span>阅读进度</span><b>${progressOf(p)}%（读到第 ${p.maxPage || 0} / ${p.numPages} 页）</b></div>
-          <div class="kv"><span>累计阅读</span><b>${fmtMin(p.readSeconds)}</b></div>
-          <div class="kv"><span>文件</span><code class="path">${esc(p.path)}</code></div>
-          <button class="btn danger sm" data-act="remove">从论文库移除（不删除 PDF 文件）</button>
+          ${p.abstract ? `<details class="absbox"><summary>${tr('摘要')}</summary><p>${esc(p.abstract)}</p></details>` : ''}
+          ${p.url || p.doi ? `<div class="kv"><span>${tr('原文')}</span><b>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${tr('打开原网页 ↗')}</a>` : ''}${p.doi ? `<br><span class="muted small">DOI ${esc(p.doi)}</span>` : ''}</b></div>` : ''}
+          <label>${tr('评分')}</label><div class="stars">${[1, 2, 3, 4, 5].map(i => `<button data-star="${i}" class="${i <= p.rating ? 'on' : ''}">★</button>`).join('')}</div>
+          <div class="kv"><span>${tr('阅读进度')}</span><b>${tr('{pct}%（读到第 {a} / {b} 页）', { pct: progressOf(p), a: p.maxPage || 0, b: p.numPages })}</b></div>
+          <div class="kv"><span>${tr('累计阅读')}</span><b>${fmtMin(p.readSeconds)}</b></div>
+          <div class="kv"><span>${tr('文件')}</span><code class="path">${esc(p.path)}</code></div>
+          <button class="btn danger sm" data-act="remove">${tr('从论文库移除（不删除 PDF 文件）')}</button>
         </div>`;
     }
   }
@@ -656,7 +687,7 @@ export async function openReader(root, paperId, { annId } = {}) {
       return;
     }
     if (e.target.closest('[data-act="remove"]')) {
-      if (!confirm('从论文库移除这篇论文？\n\nPDF 文件不会被删除，但这篇论文的批注和笔记会一起移除。')) return;
+      if (!confirm(tr('从论文库移除这篇论文？\n\nPDF 文件不会被删除，但这篇论文的批注和笔记会一起移除。'))) return;
       await api.removePaper(paperId);
       location.hash = '#/library';
     }
@@ -664,7 +695,7 @@ export async function openReader(root, paperId, { annId } = {}) {
 
   // ------------------------------------------------------------ 顶栏
   el('.statussel').value = store.state.papers[paperId].status === 'unread' ? 'reading' : store.state.papers[paperId].status;
-  on(el('.statussel'), 'change', e => api.updatePaper(paperId, { status: e.target.value }).then(() => toast(`已标记为「${STATUS[e.target.value]}」`)));
+  on(el('.statussel'), 'change', e => api.updatePaper(paperId, { status: e.target.value }).then(() => toast(tr('已标记为「{s}」', { s: STATUS[e.target.value] }))));
   on(el('.rbar'), 'click', e => {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'zoomin') setZoom(String(Math.min(4, Math.round((scale + 0.15) * 100) / 100)));
@@ -675,7 +706,7 @@ export async function openReader(root, paperId, { annId } = {}) {
   });
   on(el('.donebanner'), 'click', async e => {
     const act = e.target.closest('[data-act]')?.dataset.act;
-    if (act === 'markdone') { await api.updatePaper(paperId, { status: 'done' }); el('.statussel').value = 'done'; toast('🎉 又读完一篇！'); }
+    if (act === 'markdone') { await api.updatePaper(paperId, { status: 'done' }); el('.statussel').value = 'done'; toast(tr('🎉 又读完一篇！')); }
     if (act) el('.donebanner').classList.add('hidden');
   });
 
@@ -716,11 +747,12 @@ export async function openReader(root, paperId, { annId } = {}) {
   cleanups.push(() => store.listeners.delete(listener));
 
   // ------------------------------------------------------------ 启动
-  let showTrans = localStorage.getItem('pr-trans') !== 'off';
+  // 「译」按钮：常显所有翻译（默认关闭，只在鼠标放上去时显示）
+  let showTrans = localStorage.getItem('pr-trans-all') === 'on';
   function setTrans(v) {
     showTrans = v;
-    localStorage.setItem('pr-trans', v ? 'on' : 'off');
-    readerEl.classList.toggle('hide-trans', !v);
+    localStorage.setItem('pr-trans-all', v ? 'on' : 'off');
+    readerEl.classList.toggle('show-all-trans', v);
     el('.transtoggle').classList.toggle('on', v);
   }
   setTrans(showTrans);
