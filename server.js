@@ -466,6 +466,21 @@ async function handle(req, res) {
     return send(res, 200, { ok: true });
   }
 
+  // 给某个类型 / 项目改名（改成已有的名字就是合并），to 为空就是从所有论文里删掉
+  if (req.method === 'POST' && p === '/api/labels') {
+    const { field, from, to = '' } = await readJson(req);
+    if (!['tags', 'projects'].includes(field) || !String(from || '').trim()) return send(res, 400, { error: 'bad request' });
+    const name = String(to).trim();
+    let n = 0;
+    for (const paper of Object.values(db.papers)) {
+      if (!paper[field].includes(from)) continue;
+      paper[field] = [...new Set(paper[field].flatMap(x => (x === from ? (name ? [name] : []) : [x])))];
+      n++;
+    }
+    save();
+    return send(res, 200, { changed: n });
+  }
+
   if (req.method === 'DELETE' && (m = p.match(/^\/api\/papers\/(\w+)$/))) {
     // 只从库中移除，不删除 PDF 文件；批注一起移除
     const id = m[1];

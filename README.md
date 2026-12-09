@@ -15,10 +15,12 @@ A self-hosted paper reading tracker: multi-color PDF highlights, comments, quest
   - 问题可以补上答案，并标记为“已解决”。
   - **译 生词**：选中不认识的单词，写下翻译。平时单词下面只有一条点线标记，不会挡住原文；鼠标放上去（iPad 上点一下）就会显示翻译。也可以点工具栏的「译」一直显示所有翻译。
   - 自动记住读到第几页，并统计阅读时长。
-  - 支持双指缩放；电脑上可以用快捷键：`1`–`4` 高亮，`C` 评论，`Q` 问题，`W` 生词。
+  - 支持双指缩放。
+- **键盘快捷键**（按 `?` 查看全部）：选中文字后 `1`–`4` 高亮、`C` 评论、`Q` 问题、`W` 生词；点开批注后 `Delete` 删除（可以 `⌘/Ctrl+Z` 撤销）；`←` `→` 翻页，`+` `−` 缩放，`/` 搜索论文库等。
 - **论文库**
   - 论文可以从三个地方来：扫描文件夹（可以设多个，子文件夹会自动变成类型标签）、上传或拖入 PDF、添加单个本地文件。
-  - 添加论文（上传、拖入、在线下载）时可以直接选已有的类型和项目，也可以当场新建。
+  - 添加论文（上传、拖入、在线下载）时可以直接选已有的类型和项目，也可以当场新建；之后随时可以在论文库里点 🏷 或在阅读页「信息」里修改。
+  - 在「设置」里可以给类型、项目改名、合并或删除，所有论文一起更新。
   - 每篇论文可以设置类型标签、项目、阅读状态、评分；支持搜索、筛选和批量操作。
   - 标题和作者会自动从 PDF 里识别。
 - **在线找论文**
@@ -186,10 +188,11 @@ Docker 镜像默认开启 `REQUIRE_KEY=1`，所有访问都需要密钥。
   - Mark unfamiliar words with a translation or gloss. The word gets a subtle dotted underline, and the translation pops up when you hover (or tap on iPad).
 - **Library**:
   - Add papers by watching folders (subfolders become tags), uploading or dragging in PDFs, or pointing to local files.
-  - When adding a paper, pick existing tags and projects or create new ones on the spot.
+  - When adding a paper, pick existing tags and projects or create new ones on the spot. Edit them any time later, and rename, merge or delete them across all papers in Settings.
   - Organize with tags, projects, status (to read / reading / done) and ratings.
   - Search and bulk-edit.
 - **Find papers online**: search by title, arXiv ID, DOI or URL (arXiv + OpenAlex). Open-access PDFs are downloaded into your library in one click.
+- **Keyboard shortcuts** (press `?` for the full list): `1`–`4`/`C`/`Q`/`W` to annotate a selection, `Delete` to remove an annotation (undo with `⌘/Ctrl+Z`), `←`/`→` to turn pages, `/` to search.
 - **Stats**: reading time, streaks, a heatmap, progress by tag and by project, and a list of open questions.
 - **Multi-device**: run it on your computer and open it from an iPad or phone on the same Wi‑Fi. Access is protected by a key.
 

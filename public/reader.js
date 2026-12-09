@@ -1,7 +1,8 @@
 // PDF 阅读器：多色高亮 / 评论 / 问题 / 进度 / 阅读计时
 import * as pdfjsLib from '/vendor/pdfjs/legacy/build/pdf.mjs';
 import { tr } from './i18n.js';
-import { api, store, esc, STATUS, annsOf, progressOf, fmtMin, toast, debounce, allTags, allProjects, norm, cleanWord } from './api.js';
+import { pickClassify } from './classify.js';
+import { api, store, esc, STATUS, annsOf, progressOf, fmtMin, toast, toastUndo, debounce, allTags, allProjects, norm, cleanWord } from './api.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/legacy/build/pdf.worker.mjs';
 
@@ -422,19 +423,60 @@ export async function openReader(root, paperId, { annId } = {}) {
     return api.createAnn(a);
   }
 
-  // 键盘快捷键：1-4 高亮，C 评论，Q 问题
+  // 键盘快捷键（按 ? 查看全部）
+  const keyOf = e => (e.key.length === 1 ? e.key.toLowerCase() : e.key);
   on(document, 'keydown', e => {
-    if (e.target.closest('input, textarea, select')) return;
-    if (pending && !selbar.classList.contains('hidden')) {
-      const colors = hlColors();
-      const i = Number(e.key) - 1;
-      if (colors[i]) { e.preventDefault(); selbar.querySelector(`[data-hl="${colors[i].key}"]`).click(); }
-      else if (e.key === 'c' || e.key === 'C') { e.preventDefault(); selbar.querySelector('[data-new="comment"]').click(); }
-      else if (e.key === 'q' || e.key === 'Q') { e.preventDefault(); selbar.querySelector('[data-new="question"]').click(); }
-      else if (e.key === 'w' || e.key === 'W') { e.preventDefault(); selbar.querySelector('[data-new="word"]').click(); }
+    if (document.querySelector('.modal')) return;
+    const k = keyOf(e);
+    // 正在输入：只处理 Esc（收起弹窗）和 ⌘/Ctrl+回车（完成）
+    if (e.target.closest('input, textarea, select')) {
+      if (pop.contains(e.target) && (k === 'Escape' || (k === 'Enter' && (e.metaKey || e.ctrlKey)))) { e.preventDefault(); e.target.blur(); hidePop(); }
+      else if (k === 'Escape') e.target.blur();
+      return;
     }
-    if (e.key === 'Escape') { hidePop(); hideSelbar(); }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const colors = hlColors();
+    const typeKeys = { c: 'comment', q: 'question', w: 'word' };
+    // 1) 选中了文字：1-4 高亮，C 评论，Q 问题，W 生词
+    if (pending && !selbar.classList.contains('hidden')) {
+      const i = Number(k) - 1;
+      if (colors[i]) { e.preventDefault(); selbar.querySelector(`[data-hl="${colors[i].key}"]`).click(); return; }
+      if (typeKeys[k]) { e.preventDefault(); selbar.querySelector(`[data-new="${typeKeys[k]}"]`).click(); return; }
+    }
+    // 2) 打开了一条批注：Delete 删除，1-4/C/Q/W 改类型，R 已解决，Enter 编辑
+    if (popAnn) {
+      const a = store.state.annotations[popAnn];
+      const i = Number(k) - 1;
+      if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); return removeAnn(popAnn); }
+      if (colors[i]) { e.preventDefault(); return pop.querySelector(`[data-set-hl="${colors[i].key}"]`)?.click(); }
+      if (typeKeys[k]) { e.preventDefault(); return pop.querySelector(`[data-set-type="${typeKeys[k]}"]`)?.click(); }
+      if (k === 'r' && a?.type === 'question') { e.preventDefault(); api.updateAnn(popAnn, { resolved: !a.resolved }).then(() => { toast(a.resolved ? tr('已改回未解决') : tr('✓ 已解决')); openPop(a.id); }); return; }
+      if (k === 'Enter' || k === 'e') { e.preventDefault(); const t = pop.querySelector('.popnote'); t?.focus(); t?.setSelectionRange(t.value.length, t.value.length); return; }
+    }
+    if (k === 'Escape') { hidePop(); hideSelbar(); return; }
+    // 3) 阅读：← → 翻页，+ - 缩放，0 适应宽度，G 跳到页码，S 侧边栏，T 常显翻译
+    const cur = Number(el('.pageinput').value) || 1;
+    if (k === 'ArrowRight') { e.preventDefault(); jumpToPage(cur + 1); }
+    else if (k === 'ArrowLeft') { e.preventDefault(); jumpToPage(cur - 1); }
+    else if (k === '+' || k === '=') { e.preventDefault(); el('[data-act="zoomin"]').click(); }
+    else if (k === '-' || k === '_') { e.preventDefault(); el('[data-act="zoomout"]').click(); }
+    else if (k === '0') { e.preventDefault(); setZoom('fit'); }
+    else if (k === 'g') { e.preventDefault(); el('.pageinput').focus(); }
+    else if (k === 's') { e.preventDefault(); setSide(!sideOpen); }
+    else if (k === 't') { e.preventDefault(); setTrans(!showTrans); }
+    else if (k === 'Home') { e.preventDefault(); jumpToPage(1); }
+    else if (k === 'End') { e.preventDefault(); jumpToPage(N); }
   });
+
+  // 删除批注：不弹确认框，改成可以撤销（提示条上的「撤销」或 ⌘/Ctrl+Z）
+  async function removeAnn(id) {
+    const a = store.state.annotations[id];
+    if (!a) return;
+    if (popAnn === id) { popAnn = null; pop.classList.add('hidden'); }
+    await api.deleteAnn(id);
+    const { id: _, createdAt, updatedAt, ...copy } = a;
+    toastUndo(tr('已删除批注'), () => api.createAnn(copy));
+  }
 
   // 文本层的选择优化（避免选中整页）
   on(pagesEl, 'pointerdown', e => {
@@ -559,12 +601,7 @@ export async function openReader(root, paperId, { annId } = {}) {
     if (!b) return;
     const id = popAnn;
     if (b.dataset.act === 'close') return hidePop();
-    if (b.dataset.act === 'del') {
-      if (!confirm(tr('删除这条批注？'))) return;
-      popAnn = null; pop.classList.add('hidden');
-      await api.deleteAnn(id);
-      return;
-    }
+    if (b.dataset.act === 'del') return removeAnn(id);
     savePop.flush();
     if (b.dataset.setHl) { await api.updateAnn(id, { type: 'highlight', color: b.dataset.setHl }); openPop(id); }
     if (b.dataset.setType) { await api.updateAnn(id, { type: b.dataset.setType }); openPop(id, { focus: true }); }
@@ -613,7 +650,7 @@ export async function openReader(root, paperId, { annId } = {}) {
         <div class="filters">
           ${[['all', tr('全部')], ['highlight', tr('高亮')], ['comment', tr('评论')], ['question', tr('问题')], ['open', tr('未解决')], ['word', tr('生词')]].map(([k, v]) => `<button class="chip${annFilter === k ? ' on' : ''}" data-filter="${k}">${v} <b>${counts[k]}</b></button>`).join('')}
         </div>
-        ${list.length ? '' : `<div class="empty small">${all.length ? tr('没有符合条件的批注') : tr('选中 PDF 里的文字，就可以高亮、写评论或者提问题。<br><br>电脑上还可以用快捷键：<kbd>1</kbd>-<kbd>4</kbd> 高亮，<kbd>C</kbd> 评论，<kbd>Q</kbd> 问题，<kbd>W</kbd> 生词。')}</div>`}
+        ${list.length ? '' : `<div class="empty small">${all.length ? tr('没有符合条件的批注') : tr('选中 PDF 里的文字，就可以高亮、写评论或者提问题。<br><br>电脑上还可以用快捷键：<kbd>1</kbd>-<kbd>4</kbd> 高亮，<kbd>C</kbd> 评论，<kbd>Q</kbd> 问题，<kbd>W</kbd> 生词。按 <kbd>?</kbd> 查看全部快捷键。')}</div>`}
         <div class="annlist">${list.map(a => `
           <div class="annitem${a.type === 'question' && a.resolved ? ' resolved' : ''}" data-ann="${a.id}" style="--c:${colorOf(a)}">
             <div class="annmeta"><span class="tag" style="--c:${colorOf(a)}">${a.type === 'highlight' ? '■' : ANN_TYPES[a.type].icon} ${esc(labelOf(a))}</span>${a.type === 'question' ? `<span class="qstate">${a.resolved ? tr('✓ 已解决') : tr('未解决')}</span>` : ''}<span class="muted">p.${a.page}</span></div>
@@ -627,16 +664,16 @@ export async function openReader(root, paperId, { annId } = {}) {
         <div class="muted small">${tr('自动保存')}</div></div>`;
       sideBody.querySelectorAll('textarea').forEach(autoGrow);
     } else {
-      const tags = allTags(), projects = allProjects();
       sideBody.innerHTML = `
         <div class="form">
           <label>${tr('标题')}<textarea data-f="title" rows="2">${esc(p.title)}</textarea></label>
           <label>${tr('作者')}<input data-f="authors" value="${esc(p.authors)}"></label>
           <div class="row2"><label>${tr('年份')}<input data-f="year" inputmode="numeric" value="${esc(p.year || '')}"></label><label>${tr('会议/期刊')}<input data-f="venue" value="${esc(p.venue)}" placeholder="CVPR / SIGCOMM…"></label></div>
-          <label>${tr('类型 / 方向标签')} <span class="muted">${tr('（用逗号分隔）')}</span><input data-f="tags" list="dl-tags" value="${esc(p.tags.join(', '))}" placeholder="${tr('CV, 目标检测, Transformer')}"></label>
-          <label>${tr('所属项目')} <span class="muted">${tr('（用逗号分隔）')}</span><input data-f="projects" list="dl-projects" value="${esc(p.projects.join(', '))}" placeholder="${tr('毕业论文, 组会')}"></label>
-          <datalist id="dl-tags">${tags.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
-          <datalist id="dl-projects">${projects.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
+          <div class="clsbox">
+            <div class="kv"><span>${tr('类型')}</span><b>${p.tags.map(t => `<span class="tagchip">${esc(t)}</span>`).join('') || `<span class="muted">—</span>`}</b></div>
+            <div class="kv"><span>${tr('项目')}</span><b>${p.projects.map(t => `<span class="projchip">📁 ${esc(t)}</span>`).join('') || `<span class="muted">—</span>`}</b></div>
+            <button class="btn sm" data-act="classify">🏷 ${tr('修改分类')}</button>
+          </div>
           ${p.abstract ? `<details class="absbox"><summary>${tr('摘要')}</summary><p>${esc(p.abstract)}</p></details>` : ''}
           ${p.url || p.doi ? `<div class="kv"><span>${tr('原文')}</span><b>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${tr('打开原网页 ↗')}</a>` : ''}${p.doi ? `<br><span class="muted small">DOI ${esc(p.doi)}</span>` : ''}</b></div>` : ''}
           <label>${tr('评分')}</label><div class="stars">${[1, 2, 3, 4, 5].map(i => `<button data-star="${i}" class="${i <= p.rating ? 'on' : ''}">★</button>`).join('')}</div>
@@ -684,6 +721,12 @@ export async function openReader(root, paperId, { annId } = {}) {
       const v = Number(star.dataset.star);
       await api.updatePaper(paperId, { rating: store.state.papers[paperId].rating === v ? 0 : v });
       renderSide();
+      return;
+    }
+    if (e.target.closest('[data-act="classify"]')) {
+      const p = store.state.papers[paperId];
+      const c = await pickClassify(p.title, { initial: { tags: p.tags, projects: p.projects }, edit: true });
+      if (c) { await api.updatePaper(paperId, c); renderSide(); toast(tr('已保存')); }
       return;
     }
     if (e.target.closest('[data-act="remove"]')) {

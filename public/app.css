@@ -349,3 +349,28 @@ body.in-reader .langbtn { display: none; }
 .pickchips .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .picknew { width: 100%; }
 .modalfoot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.toast { display: flex; align-items: center; gap: 14px; }
+.toastbtn { border: 0; background: transparent; color: #8cc4ff; font: inherit; font-weight: 600; cursor: pointer; padding: 0; }
+
+/* 快捷键帮助 */
+.keys { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 28px; }
+@media (max-width: 640px) { .keys { grid-template-columns: 1fr; } }
+.keys h3 { grid-column: 1 / -1; font-size: 13px; color: var(--muted); margin: 14px 0 2px; font-weight: 600; }
+.keys h3:first-child { margin-top: 4px; }
+.keys div { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.keys kbd, .modal kbd { font-family: inherit; font-size: 12px; background: #f3f3f1; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 6px; white-space: nowrap; }
+.navkeys { margin-top: auto; border: 0; background: transparent; font: inherit; font-size: 13px; color: var(--muted); text-align: left; padding: 9px 10px; border-radius: 8px; cursor: pointer; }
+.navkeys:hover { background: rgb(0 0 0 / 0.04); }
+.navkeys kbd { font-family: inherit; font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; margin-left: 4px; }
+@media (max-width: 760px), (hover: none) { .navkeys { display: none; } }
+/* 修改分类 */
+.editcls { display: inline-flex; align-items: center; font-size: 12px; color: var(--muted); border: 1px dashed var(--line); border-radius: 99px; padding: 0 8px; cursor: pointer; opacity: 0.55; }
+.prow:hover .editcls, .editcls:focus { opacity: 1; }
+@media (hover: none) { .editcls { opacity: 1; } }
+.editcls:hover { color: var(--accent); border-color: var(--accent); }
+.clsbox { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.clsbox .kv b { display: flex; flex-wrap: wrap; gap: 4px; font-weight: 400; }
+.clsbox .btn { align-self: flex-start; }
+.lblrow { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.lblrow .name { flex: 1; min-width: 0; }
+.lblrow .muted { font-size: 13px; }

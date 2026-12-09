@@ -56,6 +56,7 @@ export const api = {
   },
   async onlineSearch(q) { return req('POST', '/api/online/search', { q }); },
   async onlineImport(result, project) { const r = await req('POST', '/api/online/import', { result, project }); await api.load(); return r; },
+  async label(field, from, to) { const r = await req('POST', '/api/labels', { field, from, to }); await api.load(); return r; },
   async reveal() { return req('POST', '/api/reveal'); },
   async quit() { return req('POST', '/api/quit'); },
   async config(patch) { await req('PATCH', '/api/config', patch); await api.load(); },
@@ -79,14 +80,34 @@ export const fmtMin = s => { const m = Math.round((s || 0) / 60); return m >= 60
 export const allTags = () => [...new Set(Object.values(store.state.papers).flatMap(p => p.tags))].sort();
 export const allProjects = () => [...new Set(Object.values(store.state.papers).flatMap(p => p.projects))].sort();
 
-export function toast(msg, ms = 2600) {
+export function toast(msg, ms = 2600, action) {
   const el = document.createElement('div');
   el.className = 'toast';
   el.textContent = msg;
+  if (action) {
+    const b = document.createElement('button');
+    b.className = 'toastbtn';
+    b.textContent = action.label;
+    b.onclick = () => { el.remove(); action.fn(); };
+    el.appendChild(b);
+  }
   document.body.appendChild(el);
   setTimeout(() => el.classList.add('out'), ms);
   setTimeout(() => el.remove(), ms + 400);
+  return el;
 }
+
+// 可以撤销的操作：提示条上有「撤销」按钮，几秒内按 ⌘/Ctrl+Z 也可以
+let undoFn = null, undoToast = null, undoTimer;
+export function toastUndo(msg, fn, ms = 6000) {
+  undoToast?.remove();
+  const run = async () => { if (!undoFn) return; const f = undoFn; undoFn = null; undoToast?.remove(); await f(); toast(tr('已撤销'), 1500); };
+  undoFn = fn;
+  undoToast = toast(msg, ms, { label: tr('撤销'), fn: run });
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => { undoFn = null; }, ms);
+}
+export async function undoLast() { if (!undoFn) return false; const f = undoFn; undoFn = null; undoToast?.remove(); await f(); toast(tr('已撤销'), 1500); return true; }
 
 export function debounce(fn, ms) {
   let t;

@@ -1,10 +1,12 @@
 // 页面路由：总览 / 论文库 / 批注汇总 / 设置 / 阅读器
-import { api, store, $, esc, STATUS, annsOf, progressOf, fmtMin, toast, today, allTags, allProjects, debounce } from './api.js';
+import { api, store, $, esc, STATUS, annsOf, progressOf, fmtMin, toast, today, allTags, allProjects, debounce, undoLast } from './api.js';
 import { openReader, colorOf, labelOf, ANN_TYPES } from './reader.js';
 import { tr, trMsg, LANG, LOCALE, setLang } from './i18n.js';
+import { pickClassify, applyClassify } from './classify.js';
 
 const main = $('#main');
 let cleanup = null;
+let libKeys = null; // 论文库页面的快捷键（离开页面时清掉）
 let routeToken = 0;
 
 // 统计图配色（已验证的分类色前三位，见 dataviz 色板）
@@ -19,6 +21,7 @@ function route() {
   const token = ++routeToken;
   cleanup?.();
   cleanup = null;
+  libKeys = null;
   document.body.classList.toggle('in-reader', seg[0] === 'read');
   document.querySelectorAll('.nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === `#/${seg[0] || ''}`));
   main.scrollTop = 0;
@@ -173,6 +176,8 @@ function bindTooltips(root) {
 
 // ================================================================ 论文库
 const libState = { q: '', status: 'all', tag: '', project: '', sort: 'recent', selected: new Set() };
+// 添加论文时，默认选上论文库当前筛选的类型 / 项目
+const libPre = () => ({ tags: libState.tag && libState.tag !== '__none' ? [libState.tag] : [], projects: libState.project && libState.project !== '__none' ? [libState.project] : [] });
 
 function viewLibrary(params) {
   if (params.has('status')) libState.status = params.get('status');
@@ -226,6 +231,23 @@ function viewLibrary(params) {
     return ps;
   }
 
+  // 快捷键：/ 搜索，⌘/Ctrl+A 全选，Delete 移除选中，Esc 取消选择，U 上传
+  libKeys = async (e, k) => {
+    if (k === '/') { e.preventDefault(); $('.search', view).focus(); return true; }
+    if (k === 'u') { e.preventDefault(); $('.fileinput', view).click(); return true; }
+    if (k === 'a' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); filtered().forEach(p => libState.selected.add(p.id)); renderList(); return true; }
+    if (k === 'Escape' && libState.selected.size) { libState.selected.clear(); renderList(); return true; }
+    if ((k === 'Delete' || k === 'Backspace') && libState.selected.size) {
+      e.preventDefault();
+      const ids = [...libState.selected];
+      if (!confirm(tr('从论文库移除选中的 {n} 篇论文？\n\nPDF 文件不会被删除，但这些论文的批注和笔记会一起移除。', { n: ids.length }))) return true;
+      for (const id of ids) await api.removePaper(id).catch(err => toast(err.message));
+      libState.selected.clear(); renderList(); toast(tr('已移除 {n} 篇', { n: ids.length }));
+      return true;
+    }
+    return false;
+  };
+
   function renderList() {
     const ps = filtered();
     for (const id of [...libState.selected]) if (!store.state.papers[id]) libState.selected.delete(id);
@@ -241,7 +263,7 @@ function viewLibrary(params) {
           <a class="pmain" href="#/read/${p.id}">
             <div class="ptitle">${esc(p.title)} ${p.missing ? tr('<span class="warn">⚠ 文件找不到</span>') : ''}</div>
             <div class="pmeta muted small">${esc([p.authors && p.authors.slice(0, 80), p.venue, p.year].filter(Boolean).join(' · ') || p.fileName)}</div>
-            <div class="pchips">${p.tags.map(t => `<span class="tagchip">${esc(t)}</span>`).join('')}${p.projects.map(t => `<span class="projchip">📁 ${esc(t)}</span>`).join('')}${p.rating ? `<span class="stars-s">${'★'.repeat(p.rating)}</span>` : ''}</div>
+            <div class="pchips">${p.tags.map(t => `<span class="tagchip">${esc(t)}</span>`).join('')}${p.projects.map(t => `<span class="projchip">📁 ${esc(t)}</span>`).join('')}${p.rating ? `<span class="stars-s">${'★'.repeat(p.rating)}</span>` : ''}<span class="editcls" role="button" data-classify="${p.id}" title="${tr('修改分类')}">${p.tags.length || p.projects.length ? '🏷' : tr('＋ 分类')}</span></div>
           </a>
           <div class="pside">
             <span class="status s-${p.status}"><i style="--c:${STATUS_COLORS[p.status]}"></i>${STATUS[p.status]}</span>
@@ -258,9 +280,7 @@ function viewLibrary(params) {
     bulk.classList.toggle('hidden', !n);
     if (!n) return;
     bulk.innerHTML = `<b>${tr('已选 {n} 篇', { n })}</b>
-      <input class="bulktag" list="bl-tags" placeholder="${tr('添加类型标签')}"><datalist id="bl-tags">${allTags().map(t => `<option value="${esc(t)}">`).join('')}</datalist>
-      <input class="bulkproj" list="bl-projs" placeholder="${tr('加入项目')}"><datalist id="bl-projs">${allProjects().map(t => `<option value="${esc(t)}">`).join('')}</datalist>
-      <button class="btn sm primary" data-act="bulkapply">${tr('添加')}</button>
+      <button class="btn sm primary" data-act="bulkclassify">🏷 ${tr('添加分类…')}</button>
       <select class="bulkstatus"><option value="">${tr('设置状态…')}</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
       ${libState.tag && libState.tag !== '__none' ? `<button class="btn sm" data-act="untag">${tr('移除标签「{x}」', { x: esc(libState.tag) })}</button>` : ''}
       ${libState.project && libState.project !== '__none' ? `<button class="btn sm" data-act="unproj">${tr('移出项目「{x}」', { x: esc(libState.project) })}</button>` : ''}
@@ -304,7 +324,7 @@ function viewLibrary(params) {
   });
   async function importOnline(i, btn) {
     const x = onlineResults[i];
-    const c = await pickClassify(x.title);
+    const c = await pickClassify(x.title, { initial: libPre() });
     if (!c) return;
     btn.disabled = true; btn.textContent = tr('下载中…');
     try {
@@ -322,7 +342,7 @@ function viewLibrary(params) {
   async function uploadFiles(files) {
     const pdfs = [...files].filter(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
     if (!pdfs.length) return toast(tr('只支持 PDF 文件'));
-    const c = await pickClassify(pdfs.length === 1 ? pdfs[0].name : tr('{n} 个 PDF', { n: pdfs.length }));
+    const c = await pickClassify(pdfs.length === 1 ? pdfs[0].name : tr('{n} 个 PDF', { n: pdfs.length }), { initial: libPre() });
     if (!c) return;
     let added = 0; const ids = [];
     for (const f of pdfs) {
@@ -337,6 +357,20 @@ function viewLibrary(params) {
   view.addEventListener('click', async e => {
     const act = e.target.closest('[data-act]')?.dataset.act;
     const imp = e.target.closest('[data-import]');
+    const cls = e.target.closest('[data-classify]');
+    if (cls) {
+      e.preventDefault();
+      const p = store.state.papers[cls.dataset.classify];
+      const c = await pickClassify(p.title, { initial: { tags: p.tags, projects: p.projects }, edit: true });
+      if (c) { await api.updatePaper(p.id, c); toast(tr('已保存')); renderList(); }
+      return;
+    }
+    if (act === 'bulkclassify') {
+      const ids = [...libState.selected];
+      const c = await pickClassify(tr('已选 {n} 篇', { n: ids.length }), { edit: true });
+      if (c) { await applyClassify(ids, c); toast(tr('已添加')); renderList(); }
+      return;
+    }
     if (imp) return importOnline(Number(imp.dataset.import), imp);
     if (act === 'scan') {
       const b = e.target.closest('button'); b.disabled = true; b.textContent = tr('扫描中…');
@@ -347,15 +381,9 @@ function viewLibrary(params) {
     if (act === 'addpath') {
       const p = prompt(tr('输入 PDF 在这台电脑上的完整路径（Mac：在 Finder 里选中文件按 ⌥⌘C 复制路径；Windows：按住 Shift 右键 →「复制为路径」）：'));
       if (!p) return;
-      const c = await pickClassify(p.replace(/^["']|["']$/g, '').split(/[\\/]/).pop());
+      const c = await pickClassify(p.replace(/^["']|["']$/g, '').split(/[\\/]/).pop(), { initial: libPre() });
       if (!c) return;
       try { const r = await api.addFile(p.replace(/^["']|["']$/g, '')); await applyClassify([r.id], c); toast(r.added ? tr('已添加') : tr('这篇已经在库里了')); renderList(); } catch (err) { toast(err.message); }
-    }
-    if (act === 'bulkapply') {
-      const tag = $('.bulktag', view).value.trim(), proj = $('.bulkproj', view).value.trim();
-      if (!tag && !proj) return toast(tr('先填写标签或项目名'));
-      await api.bulk({ ids: [...libState.selected], addTags: tag ? [tag] : [], addProjects: proj ? [proj] : [] });
-      toast(tr('已添加')); viewLibrary(new URLSearchParams());
     }
     if (act === 'untag') { await api.bulk({ ids: [...libState.selected], removeTags: [libState.tag] }); renderList(); }
     if (act === 'unproj') { await api.bulk({ ids: [...libState.selected], removeProjects: [libState.project] }); renderList(); }
@@ -527,6 +555,16 @@ function viewSettings() {
       ${store.state.isLocal ? tr('<button class="btn" data-act="reveal">📂 打开论文文件夹</button>') : ''}
     </section>
     <section class="card">
+      <h2>${tr('🏷 类型和项目')}</h2>
+      <p class="muted">${tr('在这里给类型或项目改名、删除，会同时改到所有论文上。改成已有的名字就会合并成一个。单篇论文的分类在论文库里点 🏷，或者在阅读页的「信息」里改。')}</p>
+      <div class="grid2 lblgrid">${[['tags', tr('类型')], ['projects', tr('项目')]].map(([field, title]) => {
+        const counts = {};
+        Object.values(store.state.papers).forEach(p => p[field].forEach(t => { counts[t] = (counts[t] || 0) + 1; }));
+        const names = Object.keys(counts).sort((a, b) => a.localeCompare(b));
+        return `<div><h3>${title}</h3>${names.map(n => `<div class="lblrow"><span class="name">${field === 'projects' ? '📁 ' : ''}${esc(n)} <span class="muted">${tr('{n} 篇', { n: counts[n] })}</span></span><button class="btn sm ghost" data-lbl="rename" data-field="${field}" data-name="${esc(n)}">${tr('改名')}</button><button class="btn sm ghost danger" data-lbl="delete" data-field="${field}" data-name="${esc(n)}">${tr('删除')}</button></div>`).join('') || `<p class="muted small">${tr('还没有')}</p>`}</div>`;
+      }).join('')}</div>
+    </section>
+    <section class="card">
       <h2>${tr('🖍 高亮颜色的含义')}</h2>
       <p class="muted">${tr('评论固定用 {blue}蓝色，问题固定用 {red}红色。下面 4 种高亮色可以自己定义含义和颜色。', { blue: `<span class="sw" style="--c:${ANN_TYPES.comment.color}"></span>`, red: `<span class="sw" style="--c:${ANN_TYPES.question.color}"></span>` })}</p>
       ${c.highlightColors.map((h, i) => `<div class="hlcfg"><input type="color" value="${h.color}" data-i="${i}" data-k="color"><input value="${esc(tr(h.label))}" data-i="${i}" data-k="label"></div>`).join('')}
@@ -545,6 +583,21 @@ function viewSettings() {
     </section>` : ''}
   </div>`;
   main.onclick = async e => {
+    const lb = e.target.closest('[data-lbl]');
+    if (lb) {
+      const { field, name } = lb.dataset;
+      if (lb.dataset.lbl === 'rename') {
+        const to = prompt(tr('把「{x}」改成：', { x: name }), name)?.trim();
+        if (!to || to === name) return;
+        const r = await api.label(field, name, to);
+        toast(tr('已修改 {n} 篇', { n: r.changed }));
+      } else {
+        if (!confirm(tr('从所有论文里去掉「{x}」？论文本身不会被删除。', { x: name }))) return;
+        const r = await api.label(field, name, '');
+        toast(tr('已修改 {n} 篇', { n: r.changed }));
+      }
+      return viewSettings();
+    }
     const cp = e.target.closest('[data-copy]');
     if (cp) { await navigator.clipboard?.writeText(cp.dataset.copy).catch(() => {}); toast(tr('已复制')); }
     const act = e.target.closest('[data-act]')?.dataset.act;
@@ -567,62 +620,71 @@ function viewSettings() {
   cleanup = () => { main.onclick = null; };
 }
 
-// ================================================================ 添加论文时选择类型 / 项目
-// 返回 { tags, projects }；点「跳过」返回空的；关掉对话框返回 null（取消添加）
-function pickClassify(what) {
-  const pre = { tags: libState.tag && libState.tag !== '__none' ? [libState.tag] : [], projects: libState.project && libState.project !== '__none' ? [libState.project] : [] };
-  const sel = { tags: new Set(pre.tags), projects: new Set(pre.projects) };
-  const opts = { tags: allTags(), projects: allProjects() };
+// ================================================================ 快捷键
+const KEY_HELP = () => [
+  [tr('全局'), [
+    ['?', tr('显示这个快捷键列表')],
+    ['/', tr('搜索论文库')],
+    ['⌥ 1 – 4', tr('总览 / 论文库 / 批注汇总 / 设置')],
+    ['⌘/Ctrl Z', tr('撤销刚才的删除')],
+  ]],
+  [tr('阅读：选中文字后'), [
+    ['1 – 4', tr('用 4 种颜色高亮')],
+    ['C', tr('评论')], ['Q', tr('问题')], ['W', tr('生词（写翻译）')],
+  ]],
+  [tr('阅读：点开一条批注后'), [
+    ['Delete / ⌫', tr('删除（可以撤销）')],
+    ['1 – 4 · C · Q · W', tr('改成别的颜色或类型')],
+    ['Enter / E', tr('编辑内容')],
+    ['R', tr('问题：标记已解决 / 未解决')],
+    ['Esc', tr('关闭')],
+    ['⌘/Ctrl Enter', tr('写完后关闭')],
+  ]],
+  [tr('阅读：翻页和视图'), [
+    ['← →', tr('上一页 / 下一页')],
+    ['Home / End', tr('第一页 / 最后一页')],
+    ['G', tr('跳到第几页')],
+    ['+ / −', tr('放大 / 缩小')],
+    ['0', tr('适应宽度')],
+    ['S', tr('显示 / 隐藏侧边栏')],
+    ['T', tr('一直显示所有生词翻译')],
+  ]],
+  [tr('论文库'), [
+    ['U', tr('上传 PDF')],
+    ['⌘/Ctrl A', tr('全选')],
+    ['Delete / ⌫', tr('移除选中的论文')],
+    ['Esc', tr('取消选择')],
+  ]],
+];
+export function showShortcuts() {
+  if (document.querySelector('.modal.keyhelp')) return;
   const box = document.createElement('div');
-  box.className = 'modal';
-  const group = (k, title, ph) => `
-    <div class="pickgroup" data-k="${k}">
-      <div class="pickhead">${title}</div>
-      <div class="pickchips">${[...new Set([...opts[k], ...sel[k]])].map(v => `<button class="chip${sel[k].has(v) ? ' on' : ''}" data-v="${esc(v)}">${esc(v)}</button>`).join('') || `<span class="muted small">${tr('还没有，在下面新建一个')}</span>`}</div>
-      <input class="picknew" placeholder="${ph}" enterkeyhint="done">
-    </div>`;
-  box.innerHTML = `<div class="modalcard" role="dialog" aria-modal="true">
-    <div class="modalhead"><b>${tr('添加到论文库')}</b><span class="muted small">${esc(what)}</span><button class="btn ghost icon sm" data-x>×</button></div>
-    ${group('tags', tr('类型（可以多选）'), tr('＋ 新类型，输入后按回车'))}
-    ${group('projects', tr('项目（可以多选）'), tr('＋ 新项目，输入后按回车'))}
-    <div class="modalfoot"><button class="btn ghost" data-skip>${tr('跳过')}</button><button class="btn primary" data-ok>${tr('添加')}</button></div>
+  box.className = 'modal keyhelp';
+  box.innerHTML = `<div class="modalcard" style="width:min(720px,100%)">
+    <div class="modalhead"><b>⌨ ${tr('键盘快捷键')}</b><span class="muted"></span><button class="btn ghost icon sm" data-x>×</button></div>
+    <div class="keys">${KEY_HELP().map(([h, rows]) => `<h3>${h}</h3>${rows.map(([k, d]) => `<div><span>${d}</span><kbd>${k}</kbd></div>`).join('')}`).join('')}</div>
   </div>`;
+  const close = () => { box.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = e => { if (e.key === 'Escape' || e.key === '?') { e.preventDefault(); e.stopPropagation(); close(); } };
+  document.addEventListener('keydown', onKey, true);
+  box.onclick = e => { if (e.target === box || e.target.closest('[data-x]')) close(); };
   document.body.appendChild(box);
-  return new Promise(resolve => {
-    const done = v => { box.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
-    const addNew = inp => {
-      const g = inp.closest('.pickgroup'), k = g.dataset.k;
-      const vals = inp.value.split(/[,，]/).map(s => s.trim()).filter(Boolean);
-      for (const v of vals) {
-        sel[k].add(v);
-        let c = [...g.querySelectorAll('.chip')].find(c => c.dataset.v === v);
-        if (!c) { g.querySelector('.pickchips .muted')?.remove(); g.querySelector('.pickchips').insertAdjacentHTML('beforeend', `<button class="chip on" data-v="${esc(v)}">${esc(v)}</button>`); }
-        else c.classList.add('on');
-      }
-      inp.value = '';
-    };
-    const onKey = e => {
-      if (e.key === 'Escape') { e.stopPropagation(); done(null); }
-      if (e.key === 'Enter' && e.target.matches('.picknew')) { e.preventDefault(); e.stopPropagation(); if (e.target.value.trim()) addNew(e.target); else box.querySelector('[data-ok]').click(); }
-    };
-    document.addEventListener('keydown', onKey, true);
-    box.onclick = e => {
-      if (e.target === box || e.target.closest('[data-x]')) return done(null);
-      if (e.target.closest('[data-skip]')) return done({ tags: [], projects: [] });
-      const chip = e.target.closest('.chip');
-      if (chip) { const k = chip.closest('.pickgroup').dataset.k; chip.classList.toggle('on'); chip.classList.contains('on') ? sel[k].add(chip.dataset.v) : sel[k].delete(chip.dataset.v); return; }
-      if (e.target.closest('[data-ok]')) {
-        box.querySelectorAll('.picknew').forEach(i => i.value.trim() && addNew(i)); // 输入了但没按回车的也算
-        done({ tags: [...sel.tags], projects: [...sel.projects] });
-      }
-    };
-    setTimeout(() => box.querySelector('.picknew')?.focus({ preventScroll: true }), 50);
-  });
 }
-async function applyClassify(ids, c) {
-  ids = ids.filter(Boolean);
-  if (!ids.length || !c || (!c.tags.length && !c.projects.length)) return;
-  await api.bulk({ ids, addTags: c.tags, addProjects: c.projects });
+function onGlobalKey(e) {
+  if (document.querySelector('.modal')) return;
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  const typing = e.target.closest?.('input, textarea, select, [contenteditable]');
+  if (typing) { if (k === 'Escape' && e.target.matches('.search')) e.target.blur(); return; }
+  if (k === 'z' && (e.metaKey || e.ctrlKey) && !e.shiftKey) { undoLast().then(done => done && e.preventDefault()); e.preventDefault(); return; }
+  if (e.altKey && /^Digit[1-4]$/.test(e.code)) { e.preventDefault(); location.hash = ['#/', '#/library', '#/notes', '#/settings'][Number(e.code.slice(5)) - 1]; return; }
+  if (k === '?') { e.preventDefault(); showShortcuts(); return; }
+  if (document.body.classList.contains('in-reader')) return; // 阅读器里的其它键由 reader.js 处理
+  if (libKeys) { libKeys(e, k); if (e.defaultPrevented) return; }
+  if (k === '/' && !e.metaKey && !e.ctrlKey) {
+    e.preventDefault();
+    location.hash = '#/library';
+    setTimeout(() => $('.search', main)?.focus(), 80);
+  }
 }
 
 // ================================================================ 启动
@@ -636,6 +698,12 @@ async function start() {
   lang.innerHTML = [['zh', '中'], ['en', 'EN']].map(([k, v]) => `<button data-lang="${k}" class="${LANG === k ? 'on' : ''}">${v}</button>`).join('');
   lang.onclick = e => { const b = e.target.closest('[data-lang]'); if (b && b.dataset.lang !== LANG) setLang(b.dataset.lang); };
   document.body.appendChild(lang);
+  document.addEventListener('keydown', onGlobalKey);
+  const kb = document.createElement('button');
+  kb.className = 'navkeys';
+  kb.innerHTML = `⌨ ${tr('键盘快捷键')} <kbd>?</kbd>`;
+  kb.onclick = showShortcuts;
+  $('.nav').appendChild(kb);
   try { await Promise.all([api.load(), api.loadVocab()]); }
   catch (e) { main.innerHTML = `<div class="empty">${tr('连不上服务器：')}${esc(e.message)}<br>${tr('请确认电脑上的服务正在运行。')}</div>`; return; }
   window.addEventListener('hashchange', route);
