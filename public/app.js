@@ -71,7 +71,7 @@ function viewDashboard() {
       ${tile(tr('连续阅读'), `${streakDays()} ${tr('天')}`, tr('每天读 1 分钟以上、写一条批注或复习生词就算'))}
       ${tile(tr('本周'), fmtMin(weekSec), tr('读完 {n} 篇', { n: weekDone }))}
       ${tile(tr('论文总数'), papers.length, `<span class="sw" style="--c:${STATUS_COLORS.done}"></span>${tr('已读')} ${cnt.done} · <span class="sw" style="--c:${STATUS_COLORS.reading}"></span>${tr('在读')} ${cnt.reading} · <span class="sw" style="--c:${STATUS_COLORS.unread}"></span>${tr('待读')} ${cnt.unread}`)}
-      ${tile(tr('批注'), anns.length, `<a href="#/notes?type=question">${openQ.length} ${tr('个问题没解决')}</a>`)}
+      ${tile(tr('批注'), anns.length, `<a href="#/notes?type=question">${tr('{n} 个问题没解决', { n: openQ.length })}</a>`)}
     </div>
 
     <div class="heatrow">

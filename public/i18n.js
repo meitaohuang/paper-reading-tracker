@@ -84,6 +84,7 @@ const EN = {
   '读完 {n} 篇': '{n} finished',
   '论文总数': 'Papers',
   '个问题没解决': 'open questions',
+  '{n} 个问题没解决': '{n} open questions',
   '阅读热力图': 'Reading heatmap',
   '最近 26 周，每天的阅读时长': 'Daily reading time, last 26 weeks',
   '按类型': 'By tag',
@@ -457,6 +458,11 @@ const EN_MSG = [
 export function tr(s, vars) {
   let r = LANG === 'en' && Object.prototype.hasOwnProperty.call(EN, s) ? EN[s] : s;
   if (vars) r = r.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+  // 英文里数量是 1 时用单数：1 words → 1 word
+  if (LANG === 'en' && vars && Object.values(vars).some(v => v === 1 || v === '1')) {
+    r = r.replace(/\b1 (\w+ )?(words|papers|reviews|questions|annotations|days|times|entries|new)\b/g, (m, adj = '', w) =>
+      `1 ${adj}${{ words: 'word', papers: 'paper', reviews: 'review', questions: 'question', annotations: 'annotation', days: 'day', times: 'time', entries: 'entry', new: 'new' }[w]}`);
+  }
   return r;
 }
 export function trMsg(s) {

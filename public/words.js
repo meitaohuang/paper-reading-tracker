@@ -54,9 +54,24 @@ export function speak(word) {
   speechSynthesis.speak(u);
 }
 // 原句里把这个单词加粗
+// 原句太长（比如 PDF 里标题、作者和正文连在一起）时，只保留单词前后一段，按整词截断
+function trimContext(text, word) {
+  const MAX = 170;
+  const s = text.replace(/\s+/g, ' ').trim();
+  if (s.length <= MAX) return s;
+  let i = s.toLowerCase().indexOf(word.toLowerCase().slice(0, Math.max(4, word.length - 3)));
+  if (i < 0) i = 0;
+  // 尽量从单词所在句子的开头开始（往前找句号），否则往前留 70 个字
+  const before = s.lastIndexOf('. ', i);
+  let start = before >= 0 && i - before < 120 ? before + 2 : Math.max(0, i - 70);
+  let end = Math.min(s.length, start + MAX);
+  if (start > 0) { const sp = s.indexOf(' ', start); if (sp > 0 && sp < i) start = sp + 1; }
+  if (end < s.length) { const sp = s.lastIndexOf(' ', end); if (sp > i + word.length) end = sp; }
+  return (start > 0 ? '… ' : '') + s.slice(start, end) + (end < s.length ? ' …' : '');
+}
 function contextHtml(e) {
   if (!e.context) return '';
-  const safe = esc(e.context);
+  const safe = esc(trimContext(e.context, e.word));
   const re = s => esc(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // 先找原词；找不到就按词根找变形（dispense → dispensing / dispensed）
   const exact = new RegExp(`(${re(e.word)})`, 'i');

@@ -14,7 +14,7 @@ A self-hosted paper reading tracker: multi-color PDF highlights, comments, quest
 ⭐ **觉得有用的话，请在右上角点个 Star 支持一下！** 这也能让我知道有多少人在用（转发安装包的朋友也欢迎来点一下）。  
 ⭐ *If you find it useful, please give it a Star — it's the only way I can tell how many people use it.*
 
-![阅读器](docs/reader.png)
+![演示：选中高亮、记生词、悬停看翻译、卡片复习、阅读统计](docs/demo.gif)
 
 ## 功能
 
