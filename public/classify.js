@@ -1,5 +1,5 @@
 // 选择 / 修改论文的类型和项目（添加论文时、之后修改时都用这个对话框）
-import { api, esc, allTags, allProjects } from './api.js';
+import { api, store, esc, allTags, allProjects, inkOn, toast } from './api.js';
 import { tr } from './i18n.js';
 
 // 返回 { tags, projects }；点「跳过」返回空的；关掉对话框返回 null（取消）
@@ -60,3 +60,59 @@ export async function applyClassify(ids, c) {
   await api.bulk({ ids, addTags: c.tags, addProjects: c.projects });
 }
 
+
+// ---------------------------------------------------------------- 修改 4 种高亮颜色和它们的含义
+const PRESETS = ['#f7d046', '#7bd389', '#f5a25d', '#b79cf2', '#7cc4f5', '#f48fb1', '#a0a0a0', '#4db6ac', '#e57373', '#5c6bc0'];
+export function editHlColors() {
+  const cur = store.state.config.highlightColors.map(h => ({ ...h }));
+  const box = document.createElement('div');
+  box.className = 'modal';
+  const row = (h, i) => `
+    <div class="hledit" data-i="${i}">
+      <span class="hlbtn preview" style="--c:${h.color};--ink:${inkOn(h.color)}">${esc(tr(h.label))}<kbd>${i + 1}</kbd></span>
+      <input class="hlname" value="${esc(tr(h.label))}" maxlength="12" placeholder="${tr('这个颜色代表什么')}">
+      <input type="color" class="hlcolor" value="${h.color}" title="${tr('自选颜色')}">
+      <div class="presets">${PRESETS.map(p => `<button class="sw-btn${p === h.color ? ' on' : ''}" data-color="${p}" style="--c:${p}" title="${p}"></button>`).join('')}</div>
+    </div>`;
+  box.innerHTML = `<div class="modalcard" role="dialog" aria-modal="true" style="width:min(560px,100%)">
+    <div class="modalhead"><b>🖍 ${tr('修改高亮颜色和含义')}</b><span class="muted"></span><button class="btn ghost icon sm" data-x>×</button></div>
+    <p class="muted small">${tr('给每种颜色起一个名字（比如「重点」「方法」「没看懂」），选中文字时按钮上就会显示这个名字。已经画好的高亮会跟着换颜色。')}</p>
+    ${cur.map(row).join('')}
+    <div class="modalfoot"><button class="btn ghost" data-x>${tr('取消')}</button><button class="btn primary" data-ok>${tr('保存')}</button></div>
+  </div>`;
+  document.body.appendChild(box);
+  const refresh = i => {
+    const r = box.querySelector(`.hledit[data-i="${i}"]`), pv = r.querySelector('.preview');
+    pv.style.setProperty('--c', cur[i].color); pv.style.setProperty('--ink', inkOn(cur[i].color));
+    pv.firstChild.textContent = r.querySelector('.hlname').value.trim() || '…';
+    r.querySelectorAll('.sw-btn').forEach(b => b.classList.toggle('on', b.dataset.color === cur[i].color));
+    r.querySelector('.hlcolor').value = cur[i].color;
+  };
+  return new Promise(resolve => {
+    const done = v => { box.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
+    const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } };
+    document.addEventListener('keydown', onKey, true);
+    box.oninput = e => {
+      const i = Number(e.target.closest('.hledit')?.dataset.i);
+      if (Number.isNaN(i)) return;
+      if (e.target.matches('.hlcolor')) cur[i].color = e.target.value;
+      refresh(i);
+    };
+    box.onclick = async e => {
+      if (e.target === box || e.target.closest('[data-x]')) return done(false);
+      const sw = e.target.closest('.sw-btn');
+      if (sw) { const i = Number(sw.closest('.hledit').dataset.i); cur[i].color = sw.dataset.color; refresh(i); return; }
+      if (e.target.closest('[data-ok]')) {
+        const orig = store.state.config.highlightColors;
+        const colors = cur.map((h, i) => {
+          const name = box.querySelector(`.hledit[data-i="${i}"] .hlname`).value.trim();
+          // 名字没改就保留原来的（默认名字在中英文界面下都能正确显示）
+          return { ...h, label: !name || name === tr(orig[i].label) ? orig[i].label : name };
+        });
+        await api.config({ highlightColors: colors });
+        toast(tr('已保存'));
+        done(true);
+      }
+    };
+  });
+}

@@ -1,8 +1,8 @@
 // PDF 阅读器：多色高亮 / 评论 / 问题 / 进度 / 阅读计时
 import * as pdfjsLib from '/vendor/pdfjs/legacy/build/pdf.mjs';
 import { tr } from './i18n.js';
-import { pickClassify } from './classify.js';
-import { api, store, esc, STATUS, annsOf, progressOf, fmtMin, toast, toastUndo, debounce, allTags, allProjects, norm, cleanWord } from './api.js';
+import { pickClassify, editHlColors } from './classify.js';
+import { api, store, esc, STATUS, annsOf, progressOf, fmtMin, toast, toastUndo, inkOn, debounce, allTags, allProjects, norm, cleanWord } from './api.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/legacy/build/pdf.worker.mjs';
 
@@ -355,7 +355,8 @@ export async function openReader(root, paperId, { annId } = {}) {
 
   function selbarHtml() {
     return `
-      ${hlColors().map(c => `<button class="dot" data-hl="${c.key}" style="--c:${c.color}" title="${esc(tr(c.label))}"></button>`).join('')}
+      ${hlColors().map((c, i) => `<button class="hlbtn" data-hl="${c.key}" style="--c:${c.color};--ink:${inkOn(c.color)}" title="${esc(tr(c.label))}（${i + 1}）">${esc(tr(c.label))}<kbd>${i + 1}</kbd></button>`).join('')}
+      <button class="hlgear" data-act="hlcfg" title="${tr('修改高亮颜色和含义')}">⚙</button>
       <span class="sep"></span>
       <button class="selbtn" data-new="comment" style="--c:${ANN_TYPES.comment.color}">${tr('💬 评论')}</button>
       <button class="selbtn" data-new="question" style="--c:${ANN_TYPES.question.color}">${tr('❓ 问题')}</button>
@@ -396,6 +397,7 @@ export async function openReader(root, paperId, { annId } = {}) {
   on(selbar, 'mousedown', e => e.preventDefault());
   on(selbar, 'click', async e => {
     const b = e.target.closest('button');
+    if (b?.dataset.act === 'hlcfg') { window.getSelection().removeAllRanges(); pending = null; hideSelbar(); editHlColors(); return; }
     if (!b || !pending) return;
     const base = { paperId, text: pending.text, rects: pending.rects, page: pending.rects[0].page };
     const ctx = pending.context;
@@ -537,7 +539,8 @@ export async function openReader(root, paperId, { annId } = {}) {
     popAnn = id;
     hideSelbar();
     const typeBtns = `
-      ${hlColors().map(c => `<button class="dot${a.type === 'highlight' && a.color === c.key ? ' on' : ''}" data-set-hl="${c.key}" style="--c:${c.color}" title="${esc(tr(c.label))}"></button>`).join('')}
+      ${hlColors().map((c, i) => `<button class="hlbtn${a.type === 'highlight' && a.color === c.key ? ' on' : ''}" data-set-hl="${c.key}" style="--c:${c.color};--ink:${inkOn(c.color)}" title="${esc(tr(c.label))}（${i + 1}）">${esc(tr(c.label))}<kbd>${i + 1}</kbd></button>`).join('')}
+      <button class="hlgear" data-act="hlcfg" title="${tr('修改高亮颜色和含义')}">⚙</button>
       <span class="sep"></span>
       <button class="chip${a.type === 'comment' ? ' on' : ''}" data-set-type="comment" style="--c:${ANN_TYPES.comment.color}">${tr('💬 评论')}</button>
       <button class="chip${a.type === 'question' ? ' on' : ''}" data-set-type="question" style="--c:${ANN_TYPES.question.color}">${tr('❓ 问题')}</button>
@@ -601,6 +604,7 @@ export async function openReader(root, paperId, { annId } = {}) {
     if (!b) return;
     const id = popAnn;
     if (b.dataset.act === 'close') return hidePop();
+    if (b.dataset.act === 'hlcfg') { savePop.flush(); if (await editHlColors()) openPop(id); return; }
     if (b.dataset.act === 'del') return removeAnn(id);
     savePop.flush();
     if (b.dataset.setHl) { await api.updateAnn(id, { type: 'highlight', color: b.dataset.setHl }); openPop(id); }

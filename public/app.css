@@ -228,8 +228,12 @@ blockquote { margin: 6px 0; padding: 6px 10px; background: color-mix(in srgb, va
   position: fixed; z-index: 1000; display: flex; align-items: center; gap: 6px; background: #fff; border-radius: 12px; padding: 6px 8px;
   box-shadow: 0 2px 6px rgb(0 0 0 / 0.12), 0 10px 30px rgb(0 0 0 / 0.16); -webkit-user-select: none; user-select: none; touch-action: manipulation;
 }
-.selbar .dot, .poptypes .dot { width: 30px; height: 30px; border-radius: 50%; background: var(--c); border: 2px solid #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12); cursor: pointer; padding: 0; }
-.selbar .dot:hover { transform: scale(1.1); }
+/* 高亮颜色按钮：用颜色本身做底色，上面写这个颜色的含义，右下角是快捷键数字 */
+.hlbtn { display: inline-flex; align-items: center; gap: 5px; border: 0; background: var(--c); color: #1d1d1f; font: inherit; font-size: 13.5px; font-weight: 600; padding: 6px 8px 6px 11px; border-radius: 99px; cursor: pointer; white-space: nowrap; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08); transition: transform .1s, box-shadow .1s; }
+.hlbtn kbd { font-family: inherit; font-size: 10.5px; font-weight: 600; background: rgb(255 255 255 / 0.65); color: rgb(0 0 0 / 0.55); border-radius: 4px; padding: 0 4px; line-height: 1.5; }
+.hlbtn:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15), 0 2px 6px rgb(0 0 0 / 0.12); }
+.hlbtn.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--text); }
+@media (hover: none) { .hlbtn kbd { display: none; } }
 .sep { width: 1px; height: 24px; background: var(--line); margin: 0 2px; }
 .selbtn { border: 0; background: color-mix(in srgb, var(--c) 12%, #fff); color: var(--c); font-weight: 600; padding: 7px 12px; border-radius: 8px; cursor: pointer; font-size: 14px; white-space: nowrap; }
 .selbtn:hover { background: color-mix(in srgb, var(--c) 20%, #fff); }
@@ -242,8 +246,7 @@ blockquote { margin: 6px 0; padding: 6px 10px; background: color-mix(in srgb, va
 .pophead .poptype::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--c); margin-right: 6px; }
 .annpop textarea { margin-top: 6px; font-size: 14px; }
 .poptypes { display: flex; align-items: center; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
-.poptypes .dot { width: 24px; height: 24px; }
-.poptypes .dot.on { box-shadow: 0 0 0 2px var(--text); }
+.poptypes .hlbtn { font-size: 12.5px; padding: 4px 7px 4px 10px; }
 .poptypes .chip { border-color: color-mix(in srgb, var(--c) 40%, #fff); color: var(--c); }
 .poptypes .chip.on { background: var(--c); color: #fff; border-color: var(--c); }
 .popfoot { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
@@ -338,7 +341,7 @@ blockquote { margin: 6px 0; padding: 6px 10px; background: color-mix(in srgb, va
 body.in-reader .langbtn { display: none; }
 
 /* 添加论文时选择类型 / 项目 */
-.modal { position: fixed; inset: 0; z-index: 60; background: rgb(0 0 0 / 0.28); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.modal { position: fixed; inset: 0; z-index: 2000; background: rgb(0 0 0 / 0.28); display: flex; align-items: center; justify-content: center; padding: 16px; }
 .modalcard { background: #fff; border-radius: 14px; box-shadow: 0 20px 60px rgb(0 0 0 / 0.25); width: min(520px, 100%); max-height: 90vh; overflow: auto; padding: 18px 20px; }
 .modalhead { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
 .modalhead b { font-size: 17px; white-space: nowrap; }
@@ -374,3 +377,17 @@ body.in-reader .langbtn { display: none; }
 .lblrow { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .lblrow .name { flex: 1; min-width: 0; }
 .lblrow .muted { font-size: 13px; }
+.hlbtn { color: var(--ink, #1d1d1f); }
+.hlgear { border: 0; background: transparent; color: var(--muted); font-size: 16px; cursor: pointer; padding: 4px 4px; border-radius: 6px; }
+.hlgear:hover { background: rgb(0 0 0 / 0.05); color: var(--text); }
+.selbar { flex-wrap: wrap; max-width: calc(100vw - 16px); }
+.hlrow { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 14px; }
+.hlrow .hlbtn, .hledit .preview { cursor: default; }
+.hlrow .hlbtn:hover, .hledit .preview:hover { transform: none; }
+.hledit { display: grid; grid-template-columns: 120px 1fr 44px; gap: 8px 10px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.hledit .preview { justify-self: start; max-width: 120px; overflow: hidden; }
+.hledit .hlcolor { width: 44px; height: 34px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; }
+.hledit .presets { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.sw-btn { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; background: var(--c); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12); cursor: pointer; padding: 0; }
+.sw-btn.on { box-shadow: 0 0 0 2px var(--text); }
+@media (max-width: 520px) { .hledit { grid-template-columns: 1fr 44px; } .hledit .preview { grid-column: 1 / -1; } .hledit .presets { grid-column: 1 / -1; } }

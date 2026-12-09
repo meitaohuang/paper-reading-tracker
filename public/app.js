@@ -1,8 +1,8 @@
 // 页面路由：总览 / 论文库 / 批注汇总 / 设置 / 阅读器
-import { api, store, $, esc, STATUS, annsOf, progressOf, fmtMin, toast, today, allTags, allProjects, debounce, undoLast } from './api.js';
+import { api, store, $, esc, STATUS, annsOf, progressOf, fmtMin, toast, today, allTags, allProjects, debounce, undoLast, inkOn } from './api.js';
 import { openReader, colorOf, labelOf, ANN_TYPES } from './reader.js';
 import { tr, trMsg, LANG, LOCALE, setLang } from './i18n.js';
-import { pickClassify, applyClassify } from './classify.js';
+import { pickClassify, applyClassify, editHlColors } from './classify.js';
 
 const main = $('#main');
 let cleanup = null;
@@ -567,8 +567,8 @@ function viewSettings() {
     <section class="card">
       <h2>${tr('🖍 高亮颜色的含义')}</h2>
       <p class="muted">${tr('评论固定用 {blue}蓝色，问题固定用 {red}红色。下面 4 种高亮色可以自己定义含义和颜色。', { blue: `<span class="sw" style="--c:${ANN_TYPES.comment.color}"></span>`, red: `<span class="sw" style="--c:${ANN_TYPES.question.color}"></span>` })}</p>
-      ${c.highlightColors.map((h, i) => `<div class="hlcfg"><input type="color" value="${h.color}" data-i="${i}" data-k="color"><input value="${esc(tr(h.label))}" data-i="${i}" data-k="label"></div>`).join('')}
-      <button class="btn primary" data-act="savecolors">${tr('保存')}</button>
+      <div class="hlrow">${c.highlightColors.map((h, i) => `<span class="hlbtn" style="--c:${h.color};--ink:${inkOn(h.color)}">${esc(tr(h.label))}<kbd>${i + 1}</kbd></span>`).join('')}</div>
+      <button class="btn primary" data-act="editcolors">⚙ ${tr('修改颜色和含义')}</button>
     </section>
     <section class="card">
       <h2>${tr('💾 数据与备份')}</h2>
@@ -611,11 +611,7 @@ function viewSettings() {
       await api.quit().catch(() => {});
       document.body.innerHTML = tr('<div class="empty" style="margin-top:20vh">读论文已经退出，可以关掉这个页面了。<br>下次双击「读论文」图标就能再打开。</div>');
     }
-    if (act === 'savecolors') {
-      const colors = c.highlightColors.map((h, i) => ({ ...h, color: $(`[data-i="${i}"][data-k="color"]`, main).value, label: $(`[data-i="${i}"][data-k="label"]`, main).value.trim() || h.label }));
-      await api.config({ highlightColors: colors });
-      toast(tr('已保存'));
-    }
+    if (act === 'editcolors' && await editHlColors()) viewSettings();
   };
   cleanup = () => { main.onclick = null; };
 }

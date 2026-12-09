@@ -239,6 +239,14 @@ const EN = {
   '全选': 'Select all',
   '移除选中的论文': 'Remove selected papers',
 
+  // 高亮颜色 / highlight colors
+  '修改高亮颜色和含义': 'Edit highlight colors & names',
+  '修改颜色和含义': 'Edit colors & names',
+  '这个颜色代表什么': 'What this color means',
+  '自选颜色': 'Custom color',
+  '给每种颜色起一个名字（比如「重点」「方法」「没看懂」），选中文字时按钮上就会显示这个名字。已经画好的高亮会跟着换颜色。':
+    'Give each color a name (e.g. “Key point”, “Method”, “Unclear”). The name appears on the button when you select text. Existing highlights update to the new color.',
+
   // 修改分类 / edit classification
   '修改分类': 'Edit tags & projects',
   '＋ 分类': '＋ Tags',

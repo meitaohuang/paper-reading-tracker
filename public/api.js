@@ -73,6 +73,13 @@ export function cleanWord(t) {
   return s;
 }
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// 在某个底色上写字用黑色还是白色（深色底用白字）
+export function inkOn(hex) {
+  const m = String(hex || '').match(/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+  if (!m) return '#1d1d1f';
+  const [r, g, b] = m.slice(1).map(x => { const c = parseInt(x, 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.32 ? '#1d1d1f' : '#fff';
+}
 export const STATUS = { unread: tr('待读'), reading: tr('在读'), done: tr('已读') };
 export const annsOf = paperId => Object.values(store.state.annotations).filter(a => a.paperId === paperId);
 export const progressOf = p => (p.numPages ? Math.round((Math.min(p.maxPage || 0, p.numPages) / p.numPages) * 100) : 0);
