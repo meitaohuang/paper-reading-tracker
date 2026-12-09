@@ -4,7 +4,7 @@
 
 A self-hosted paper reading tracker: multi-color PDF highlights, comments, questions and inline vocabulary translations, plus a paper library and reading stats. Use it on your computer and on your iPad over Wi‑Fi — all data stays on your machine. *(中文 / English interface — see [English](#english) below.)*
 
-**👉 [下载安装（Mac / Windows，不需要懂电脑）](#安装不需要懂电脑3-分钟)**
+**👉 [下载安装（Mac / Windows，不需要懂电脑）](#安装不需要懂电脑3-分钟)**　　🇨🇳 **国内用户：[Gitee 镜像](https://gitee.com/linanhuang/paper-reading-tracker)，下载更快，安装方法见下面每一步的「国内」那一行。**
 
 ⭐ **觉得有用的话，请在右上角点个 Star 支持一下！** 这也能让我知道有多少人在用（转发安装包的朋友也欢迎来点一下）。  
 ⭐ *If you find it useful, please give it a Star — it's the only way I can tell how many people use it.*
@@ -57,11 +57,17 @@ A self-hosted paper reading tracker: multi-color PDF highlights, comments, quest
    curl -fsSL https://raw.githubusercontent.com/LinanHuang004/paper-reading-tracker/main/install.sh | bash
    ```
 
+   🇨🇳 **国内**（打不开 GitHub 的话用这一行，从 Gitee 下载）：
+
+   ```bash
+   curl -fsSL https://gitee.com/linanhuang/paper-reading-tracker/raw/main/install.sh | PR_MIRROR=gitee bash
+   ```
+
 3. 等它下载完（大约 40 MB），浏览器会自动打开「读论文」。以后双击**桌面上的「读论文」**就能打开。
 
 **方法二：下载安装包**
 
-1. 到 [下载页面](https://github.com/LinanHuang004/paper-reading-tracker/releases/latest) 下载：
+1. 到 [下载页面](https://github.com/LinanHuang004/paper-reading-tracker/releases/latest)（🇨🇳 国内：[Gitee 下载页面](https://gitee.com/linanhuang/paper-reading-tracker/releases)）下载：
    - M 系列芯片（M1/M2/M3/M4，大部分 2021 年以后买的 Mac）：`PaperReader-mac-arm64.zip`
    - 更早的 Intel 芯片 Mac：`PaperReader-mac-x64.zip`
    - 不确定的话：点屏幕左上角  →「关于本机」，看“芯片”那一行。
@@ -83,11 +89,17 @@ A self-hosted paper reading tracker: multi-color PDF highlights, comments, quest
    irm https://raw.githubusercontent.com/LinanHuang004/paper-reading-tracker/main/install.ps1 | iex
    ```
 
+   🇨🇳 **国内**（从 Gitee 下载）：
+
+   ```powershell
+   $env:PR_MIRROR='gitee'; irm https://gitee.com/linanhuang/paper-reading-tracker/raw/main/install.ps1 | iex
+   ```
+
 3. 装好后，桌面上会出现「读论文」图标。
 
 **方法二：下载安装包**
 
-1. 到 [下载页面](https://github.com/LinanHuang004/paper-reading-tracker/releases/latest) 下载 `PaperReader-windows-x64.zip`。
+1. 到 [下载页面](https://github.com/LinanHuang004/paper-reading-tracker/releases/latest)（🇨🇳 国内：[Gitee 下载页面](https://gitee.com/linanhuang/paper-reading-tracker/releases)）下载 `PaperReader-windows-x64.zip`。
 2. 右键 →「全部解压缩」。
 3. 双击里面的 `PaperReader.bat`。如果出现蓝色的“Windows 已保护你的电脑”，点「更多信息 → 仍要运行」。
 
@@ -118,7 +130,7 @@ A self-hosted paper reading tracker: multi-color PDF highlights, comments, quest
 需要 [Node.js](https://nodejs.org) 18 或更新的版本：
 
 ```bash
-git clone https://github.com/LinanHuang004/paper-reading-tracker.git
+git clone https://github.com/LinanHuang004/paper-reading-tracker.git   # 国内：https://gitee.com/linanhuang/paper-reading-tracker.git
 cd paper-reading-tracker
 npm install
 npm start          # 打开 http://localhost:8787
@@ -130,7 +142,7 @@ npm start          # 打开 http://localhost:8787
 ### 用 Docker 部署（NAS / 服务器）
 
 ```bash
-git clone https://github.com/LinanHuang004/paper-reading-tracker.git
+git clone https://github.com/LinanHuang004/paper-reading-tracker.git   # 国内：https://gitee.com/linanhuang/paper-reading-tracker.git
 cd paper-reading-tracker
 # 先把 docker-compose.yml 里的 ACCESS_KEY 换成你自己的长随机字符串
 docker compose up -d
