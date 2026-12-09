@@ -61,7 +61,8 @@ function viewDashboard() {
   main.innerHTML = `
   <div class="page-wrap">
     <h1>${tr('总览')} <span class="muted h1sub">${new Date().toLocaleDateString(LOCALE, { month: 'long', day: 'numeric', weekday: 'long' })}</span></h1>
-    ${papers.length ? '' : `<div class="callout">${tr('论文库还是空的。去 <a href="#/library">论文库</a> 扫描文件夹或者上传 PDF 吧（或者在 <a href="#/settings">设置</a> 里打开论文文件夹，把 PDF 放进去）。')}</div>`}
+    ${papers.length ? '' : `<div class="callout">${tr('论文库还是空的。') + ' ' + tr('把 PDF 拖进 {dirs}，再点「重新扫描」；或者直接上传。', { dirs: `<code>${esc(store.state.config.uploadDir)}</code>` })}
+      <div class="btnrow">${store.state.isLocal ? `<button class="btn primary" data-act="reveal">${tr('📂 打开论文文件夹')}</button><button class="btn" data-act="scan">🔄 ${tr('重新扫描')}</button>` : ''}<a class="btn" href="#/library">${tr('去论文库上传')}</a></div></div>`}
     <div class="tiles">
       ${tile(tr('今天阅读'), fmtMin(act[today()]?.seconds), `${act[today()]?.papers?.length || 0} ${tr('篇论文')}`)}
       ${tile(tr('连续阅读'), `${streakDays()} ${tr('天')}`, tr('每天读 1 分钟以上或写一条批注就算'))}
@@ -102,6 +103,12 @@ function viewDashboard() {
     </div>
   </div>`;
   bindTooltips(main);
+  main.onclick = async e => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'reveal') { const r = await api.reveal().catch(err => toast(err.message)); if (r) toast(tr('已打开：{dir}。把 PDF 放进去后点「重新扫描」', { dir: r.dir })); }
+    if (act === 'scan') { const r = await api.scan(); toast(tr('扫描完成：共 {total} 篇，新增 {added} 篇', r)); if (r.added) viewDashboard(); }
+  };
+  cleanup = () => { main.onclick = null; };
 }
 
 const tile = (label, value, sub) => `<div class="tile"><div class="tlabel">${label}</div><div class="tvalue">${value}</div><div class="tsub">${sub}</div></div>`;
@@ -271,7 +278,7 @@ function viewLibrary(params) {
             <div class="anncount small muted">${c.highlight ? `<span>■ ${c.highlight}</span>` : ''}${c.comment ? `<span>💬 ${c.comment}</span>` : ''}${c.question ? `<span class="${c.open ? 'qopen' : ''}">❓ ${c.open ? `${c.open}/` : ''}${c.question}</span>` : ''}</div>
           </div>
         </div>`;
-      }).join('')}` : `<div class="empty">${Object.keys(store.state.papers).length ? tr('没有符合条件的论文') : tr('还没有论文。<br>把 PDF 放进 {dirs} 后点「扫描文件夹」，或者直接上传。', { dirs: `<code>${esc(store.state.config.folders.join(', '))}</code>` })}</div>`;
+      }).join('')}` : `<div class="empty">${Object.keys(store.state.papers).length ? tr('没有符合条件的论文') : tr('还没有论文。') + '<br>' + tr('把 PDF 拖进 {dirs}，再点「重新扫描」；或者直接上传。', { dirs: `<code>${esc(store.state.config.uploadDir)}</code>` }) + (store.state.isLocal ? `<div class="btnrow center"><button class="btn primary" data-act="reveal">${tr('📂 打开论文文件夹')}</button><button class="btn" data-act="scan">🔄 ${tr('重新扫描')}</button></div>` : '')}</div>`;
     renderBulk();
   }
 
@@ -377,6 +384,7 @@ function viewLibrary(params) {
       try { const r = await api.scan(); toast(tr('扫描完成：共 {total} 篇，新增 {added} 篇', r)); } catch (err) { toast(err.message); }
       b.disabled = false; b.textContent = tr('↻ 扫描文件夹'); renderList();
     }
+    if (act === 'reveal') { const r = await api.reveal().catch(err => toast(err.message)); if (r) toast(tr('已打开：{dir}。把 PDF 放进去后点「重新扫描」', { dir: r.dir })); }
     if (act === 'upload') $('.fileinput', view).click();
     if (act === 'addpath') {
       const p = prompt(tr('输入 PDF 在这台电脑上的完整路径（Mac：在 Finder 里选中文件按 ⌥⌘C 复制路径；Windows：按住 Shift 右键 →「复制为路径」）：'));
@@ -548,11 +556,22 @@ function viewSettings() {
     </section>` : ''}
     <section class="card">
       <h2>${tr('📂 论文文件夹')}</h2>
-      <p class="muted">${tr('这些文件夹（包括子文件夹）里的 PDF 都会被扫描进论文库。一行一个，可以用 <code>~</code> 表示你的用户目录。')}</p>
-      <textarea class="cfg-folders" rows="4">${esc(c.folders.join('\n'))}</textarea>
-      <label>${tr('上传的 PDF 保存到')}<input class="cfg-upload" value="${esc(c.uploadDir)}"></label>
-      <button class="btn primary" data-act="savefolders">${tr('保存并重新扫描')}</button>
-      ${store.state.isLocal ? tr('<button class="btn" data-act="reveal">📂 打开论文文件夹</button>') : ''}
+      <p class="muted">${tr('已经给你建好了一个论文文件夹，把 PDF（或者以前整理好的整个文件夹）拖进去就行。子文件夹里的 PDF 也会被找到；PDF 换了位置，批注也不会丢。')}</p>
+      <div class="kv folderkv"><span>${tr('论文文件夹')}</span><b><code>${esc(c.uploadDir)}</code></b></div>
+      ${store.state.isLocal ? `<div class="btnrow">
+        <button class="btn primary" data-act="reveal">📂 ${tr('打开这个文件夹')}</button>
+        <button class="btn" data-act="pickupload">${tr('换一个文件夹…')}</button>
+        <button class="btn" data-act="scan">🔄 ${tr('重新扫描')}</button>
+      </div>` : ''}
+      <h3 class="foldersub">${tr('同时扫描的其他文件夹')}</h3>
+      ${c.folders.filter(x => x !== c.uploadDir).map(x => `<div class="lblrow"><code class="name">${esc(x)}</code><button class="btn sm ghost danger" data-rmfolder="${esc(x)}">${tr('不再扫描')}</button></div>`).join('') || `<p class="muted small">${tr('没有。如果论文分散在别的地方，可以加进来，不用移动文件。')}</p>`}
+      ${store.state.isLocal ? `<button class="btn sm" data-act="addfolder">＋ ${tr('添加文件夹…')}</button>` : ''}
+      <details class="advfolders"><summary>${tr('手动输入路径')}</summary>
+        <p class="muted small">${tr('这些文件夹（包括子文件夹）里的 PDF 都会被扫描进论文库。一行一个，可以用 <code>~</code> 表示你的用户目录。')}</p>
+        <textarea class="cfg-folders" rows="4">${esc(c.folders.join('\n'))}</textarea>
+        <label>${tr('上传的 PDF 保存到')}<input class="cfg-upload" value="${esc(c.uploadDir)}"></label>
+        <button class="btn primary" data-act="savefolders">${tr('保存并重新扫描')}</button>
+      </details>
     </section>
     <section class="card">
       <h2>${tr('🏷 类型和项目')}</h2>
@@ -602,12 +621,31 @@ function viewSettings() {
     const cp = e.target.closest('[data-copy]');
     if (cp) { await navigator.clipboard?.writeText(cp.dataset.copy).catch(() => {}); toast(tr('已复制')); }
     const act = e.target.closest('[data-act]')?.dataset.act;
-    if (act === 'savefolders') {
-      await api.config({ folders: $('.cfg-folders', main).value.split('\n'), uploadDir: $('.cfg-upload', main).value });
+    const saveFolders = async (folders, uploadDir) => {
+      folders = [...new Set(folders.map(x => x.trim()).filter(Boolean))];
+      await api.config({ folders, uploadDir });
       const r = await api.scan();
       toast(tr('已保存。') + tr('扫描完成：共 {total} 篇，新增 {added} 篇', r));
+      viewSettings();
+    };
+    const pick = async prompt => {
+      const r = await api.pickFolder(prompt).catch(e => { toast(e.message); return null; });
+      if (r?.unsupported) { $('.advfolders', main).open = true; toast(tr('这台电脑上没法弹出选择窗口，请在下面手动输入路径')); }
+      return r?.dir || null;
+    };
+    const rm = e.target.closest('[data-rmfolder]');
+    if (rm) return saveFolders(c.folders.filter(x => x !== rm.dataset.rmfolder), c.uploadDir);
+    if (act === 'savefolders') return saveFolders($('.cfg-folders', main).value.split('\n'), $('.cfg-upload', main).value.trim() || c.uploadDir);
+    if (act === 'scan') { const r = await api.scan(); toast(tr('扫描完成：共 {total} 篇，新增 {added} 篇', r)); }
+    if (act === 'pickupload') {
+      const dir = await pick(tr('选择存放论文的文件夹'));
+      if (dir) return saveFolders([dir, ...c.folders], dir); // 原来的文件夹继续扫描，不想要可以点「不再扫描」
     }
-    if (act === 'reveal') { const r = await api.reveal().catch(e => toast(e.message)); if (r) toast(tr('已打开：{dir}。把 PDF 放进去后点「保存并重新扫描」', { dir: r.dir })); }
+    if (act === 'addfolder') {
+      const dir = await pick(tr('选择要扫描的文件夹'));
+      if (dir) return saveFolders([...c.folders, dir], c.uploadDir);
+    }
+    if (act === 'reveal') { const r = await api.reveal().catch(e => toast(e.message)); if (r) toast(tr('已打开：{dir}。把 PDF 放进去后点「重新扫描」', { dir: r.dir })); }
     if (act === 'quit' && confirm(tr('退出读论文？iPad 上也会暂时连不上，下次双击图标再打开。'))) {
       await api.quit().catch(() => {});
       document.body.innerHTML = tr('<div class="empty" style="margin-top:20vh">读论文已经退出，可以关掉这个页面了。<br>下次双击「读论文」图标就能再打开。</div>');

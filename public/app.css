@@ -400,3 +400,9 @@ body.in-reader .langbtn { display: none; }
 .typeedit .preview { cursor: default; justify-self: start; }
 .typeedit [data-reset] { justify-self: start; }
 .hlrow .selbtn { cursor: default; }
+.btnrow { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+.btnrow.center { justify-content: center; margin-top: 14px; }
+.folderkv code { word-break: break-all; }
+.foldersub { font-size: 14px; margin: 18px 0 4px; }
+.advfolders { margin-top: 14px; }
+.advfolders summary { cursor: pointer; color: var(--muted); font-size: 13px; }

@@ -239,6 +239,28 @@ const EN = {
   '全选': 'Select all',
   '移除选中的论文': 'Remove selected papers',
 
+  // 论文文件夹 / papers folder
+  '还没有论文。': 'No papers yet.',
+  '论文库还是空的。': 'Your library is empty.',
+  '去论文库上传': 'Upload in the Library',
+  '已经给你建好了一个论文文件夹，把 PDF（或者以前整理好的整个文件夹）拖进去就行。子文件夹里的 PDF 也会被找到；PDF 换了位置，批注也不会丢。':
+    'A papers folder has been created for you. Drag PDFs (or a whole folder you already organized) into it. PDFs in subfolders are found too, and moving a PDF keeps its annotations.',
+  '论文文件夹': 'Papers folder',
+  '打开这个文件夹': 'Open this folder',
+  '换一个文件夹…': 'Use another folder…',
+  '重新扫描': 'Rescan',
+  '同时扫描的其他文件夹': 'Other folders to scan',
+  '不再扫描': 'Stop scanning',
+  '没有。如果论文分散在别的地方，可以加进来，不用移动文件。': 'None. If your papers are elsewhere, add those folders here; no need to move files.',
+  '添加文件夹…': 'Add a folder…',
+  '手动输入路径': 'Enter paths manually',
+  '选择存放论文的文件夹': 'Choose the folder for your papers',
+  '选择要扫描的文件夹': 'Choose a folder to scan',
+  '这台电脑上没法弹出选择窗口，请在下面手动输入路径': 'Can’t open a folder picker on this computer. Please enter the path below.',
+  '已打开：{dir}。把 PDF 放进去后点「重新扫描」': 'Opened {dir}. Put PDFs in it, then click “Rescan”.',
+  '把 PDF 拖进 {dirs}，再点「重新扫描」；或者直接上传。': 'Drag PDFs into {dirs} and click “Rescan”, or upload them here.',
+  '📂 打开论文文件夹': '📂 Open papers folder',
+
   // 高亮颜色 / highlight colors
   '修改批注颜色': 'Edit annotation colors',
   '🖍 批注颜色': '🖍 Annotation colors',

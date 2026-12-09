@@ -7,7 +7,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createVocabSync } from './vocab-sync.js';
 import * as online from './online.js';
@@ -77,6 +77,7 @@ function defaultDb() {
 let db;
 async function loadDb() {
   await fsp.mkdir(BACKUP_DIR, { recursive: true });
+  await fsp.mkdir(PAPERS_DIR, { recursive: true }).catch(() => {}); // 默认论文文件夹，用户不用自己建
   try {
     db = JSON.parse(await fsp.readFile(DB_FILE, 'utf8'));
     const d = defaultDb();
@@ -607,6 +608,23 @@ async function handle(req, res) {
     await fsp.mkdir(dir, { recursive: true }).catch(() => {});
     openWithSystem(dir);
     return send(res, 200, { ok: true, dir });
+  }
+
+  // 弹出系统的「选择文件夹」窗口（只限本机），返回选中的路径
+  if (req.method === 'POST' && p === '/api/pick-folder') {
+    if (!isLocal(req)) return send(res, 403, { error: '只能在运行服务的电脑上选择文件夹' });
+    const { prompt = 'Choose a folder' } = await readJson(req);
+    const msg = String(prompt).replace(/["\\`$]/g, '');
+    const [cmd, args] = process.platform === 'darwin'
+      ? ['osascript', ['-e', `tell application "System Events" to activate`, '-e', `POSIX path of (choose folder with prompt "${msg}")`]]
+      : process.platform === 'win32'
+        ? ['powershell', ['-NoProfile', '-STA', '-Command', `Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = "${msg}"; if ($d.ShowDialog((New-Object System.Windows.Forms.Form -Property @{TopMost=$true})) -eq 'OK') { [Console]::OutputEncoding = [Text.Encoding]::UTF8; $d.SelectedPath }`]]
+        : ['zenity', ['--file-selection', '--directory', `--title=${msg}`]];
+    const dir = await new Promise(resolve => {
+      execFile(cmd, args, { timeout: 10 * 60 * 1000, windowsHide: true }, (err, out) => resolve(err ? null : String(out).trim().replace(/(.)[\\/]$/, '$1')));
+    });
+    if (dir === null && process.platform === 'linux') return send(res, 200, { unsupported: true });
+    return send(res, 200, dir ? { dir } : { cancelled: true });
   }
 
   // 退出程序（只限本机）

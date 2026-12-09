@@ -57,6 +57,7 @@ export const api = {
   async onlineSearch(q) { return req('POST', '/api/online/search', { q }); },
   async onlineImport(result, project) { const r = await req('POST', '/api/online/import', { result, project }); await api.load(); return r; },
   async label(field, from, to) { const r = await req('POST', '/api/labels', { field, from, to }); await api.load(); return r; },
+  async pickFolder(prompt) { return req('POST', '/api/pick-folder', { prompt }); },
   async reveal() { return req('POST', '/api/reveal'); },
   async quit() { return req('POST', '/api/quit'); },
   async config(patch) { await req('PATCH', '/api/config', patch); await api.load(); },

@@ -88,7 +88,8 @@ A self-hosted paper reading tracker: multi-color PDF highlights, comments, quest
 ### 开始用
 
 - **打开**：双击「读论文」，浏览器会打开它的页面。它在后台运行，关掉浏览器也没关系，再双击一次图标就回来了。不用时可以在「设置」页底部点「退出读论文」。（Windows 上关掉那个最小化的黑色窗口也是退出。）
-- **放论文**：在「设置」里点「📂 打开论文文件夹」，把 PDF 拖进去，再点「保存并重新扫描」。也可以在「论文库」里直接上传、拖入 PDF，或者在线搜索论文。
+- **放论文**：安装后已经自动建好了论文文件夹（Mac/Windows 是 `PaperReader/Papers`）。点「📂 打开论文文件夹」，把 PDF 拖进去（以前整理好的整个文件夹也可以直接拖进去），再点「🔄 重新扫描」。也可以在「论文库」里直接上传、拖入 PDF，或者在线搜索论文。
+  - 想用别的文件夹：「设置 → 论文文件夹」里点「换一个文件夹…」或「＋ 添加文件夹…」，在弹出的窗口里选就行，不用移动文件。PDF 换了位置，批注也不会丢。
 - **你的数据**：论文和批注都保存在用户文件夹下的 `PaperReader` 文件夹里。重新安装或更新都不会丢。
 - **更新**：再运行一次上面的安装命令，或者下载新的安装包覆盖旧的。
 
@@ -117,7 +118,7 @@ npm install
 npm start          # 打开 http://localhost:8787
 ```
 
-- 用源码运行时，数据保存在项目的 `data/` 文件夹，默认扫描 `~/Papers`，这些都可以在配置里改。
+- 用源码运行时，数据保存在项目的 `data/` 文件夹，默认扫描 `~/Papers`（第一次启动时自动创建），这些都可以在配置里改。
 - 打包一键安装版：在 Mac 上运行 `scripts/build-release.sh`，生成的安装包在 `dist/`。
 
 ### 用 Docker 部署（NAS / 服务器）
@@ -187,7 +188,7 @@ Docker 镜像默认开启 `REQUIRE_KEY=1`，所有访问都需要密钥。
   - Add comments and questions in distinct colors. Questions can be answered and marked as resolved.
   - Mark unfamiliar words with a translation or gloss. The word gets a subtle dotted underline, and the translation pops up when you hover (or tap on iPad).
 - **Library**:
-  - Add papers by watching folders (subfolders become tags), uploading or dragging in PDFs, or pointing to local files.
+  - Add papers by watching folders (subfolders become tags), uploading or dragging in PDFs, or pointing to local files. A papers folder (`PaperReader/Papers`) is created for you; drop PDFs or a whole existing folder into it, or pick other folders in Settings with a folder picker. Moving a PDF keeps its annotations.
   - When adding a paper, pick existing tags and projects or create new ones on the spot. Edit them any time later, and rename, merge or delete them across all papers in Settings.
   - Organize with tags, projects, status (to read / reading / done) and ratings.
   - Search and bulk-edit.
