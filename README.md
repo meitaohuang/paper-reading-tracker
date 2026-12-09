@@ -16,7 +16,7 @@ A self-hosted paper reading tracker: multi-color PDF highlights, comments, quest
   - **译 生词**：选中不认识的单词，写下翻译。平时单词下面只有一条点线标记，不会挡住原文；鼠标放上去（iPad 上点一下）就会显示翻译。也可以点工具栏的「译」一直显示所有翻译。
   - 自动记住读到第几页，并统计阅读时长。
   - 支持双指缩放。
-- **键盘快捷键**（按 `?` 查看全部）：选中文字后 `1`–`4` 高亮、`C` 评论、`Q` 问题、`W` 生词；点开批注后 `Delete` 删除（可以 `⌘/Ctrl+Z` 撤销）；`←` `→` 翻页，`+` `−` 缩放，`/` 搜索论文库等。
+- **键盘快捷键**（按 `?` 查看全部）：选中文字后 `1`–`4` 高亮、`C` 评论、`Q` 问题、`W` 生词；点开批注后 `Delete` 删除（可以 `⌘/Ctrl+Z` 撤销）；`←` `→` 翻页，`+` `−` 缩放，`/` 搜索论文库；复习生词时 `空格` 翻面、`1`–`4` 打分、`P` 朗读。
 - **论文库**
   - 论文可以从三个地方来：扫描文件夹（可以设多个，子文件夹会自动变成类型标签）、上传或拖入 PDF、添加单个本地文件。
   - 添加论文（上传、拖入、在线下载）时可以直接选已有的类型和项目，也可以当场新建；之后随时可以在论文库里点 🏷 或在阅读页「信息」里修改。
@@ -28,7 +28,10 @@ A self-hosted paper reading tracker: multi-color PDF highlights, comments, quest
   - 有免费 PDF 的论文可以一键下载到论文库，然后直接阅读。
 - **笔记**：每篇论文有一个固定的笔记模板：问题、方法、结论、局限、启发、生词。
 - **总览**：今天和本周的阅读时长、连续阅读天数、阅读热力图、按类型和项目统计读了多少篇、待解决的问题。
-- **批注汇总**：所有论文的问题、评论、高亮集中在一个页面，还有生词本，可以导出 CSV。
+- **批注汇总**：所有论文的问题、评论、高亮集中在一个页面。可以直接在这里改内容、换类型或颜色、删除（可以撤销），也可以不选原文直接添加问题或评论。
+- **生词**：读论文时标记的生词集中在「生词」页，带原句和出处，可以朗读。
+  - 卡片复习：先想意思再翻面，按「不认识 / 模糊 / 认识 / 太简单」打分，记住的词会隔 1、2、4、7…天再出现，一路记住就变成「已掌握」。
+  - 可以手动添加、修改、删除生词，导出 CSV。总览最上面一行显示今天要复习几个词；已掌握的词在论文里的标记会变淡。
 - **中文 / English 界面**：点页面右上角的「中 / EN」切换，默认跟随浏览器语言。
 - **iPad / 手机**：和电脑连同一个 Wi‑Fi，用浏览器打开就能用，可以“添加到主屏幕”，像 App 一样打开。用访问密钥保护，别人进不来。
 
@@ -194,6 +197,8 @@ Docker 镜像默认开启 `REQUIRE_KEY=1`，所有访问都需要密钥。
   - Search and bulk-edit.
 - **Find papers online**: search by title, arXiv ID, DOI or URL (arXiv + OpenAlex). Open-access PDFs are downloaded into your library in one click.
 - **Keyboard shortcuts** (press `?` for the full list): `1`–`4`/`C`/`Q`/`W` to annotate a selection, `Delete` to remove an annotation (undo with `⌘/Ctrl+Z`), `←`/`→` to turn pages, `/` to search.
+- **Annotations overview**: all questions, comments and highlights in one place. Edit them, change their type or color, delete (with undo), or add a question or comment without selecting text.
+- **Vocabulary**: every word you marked, with its sentence and source, plus pronunciation. Flashcard review with spaced repetition (Forgot / Hard / Good / Easy); add, edit or delete words by hand; export CSV. The dashboard shows how many words are due today, and mastered words get a lighter mark in your papers.
 - **Stats**: reading time, streaks, a heatmap, progress by tag and by project, and a list of open questions.
 - **Multi-device**: run it on your computer and open it from an iPad or phone on the same Wi‑Fi. Access is protected by a key.
 

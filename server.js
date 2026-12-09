@@ -9,7 +9,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createVocabSync } from './vocab-sync.js';
+import { createVocabSync, norm } from './vocab-sync.js';
 import * as online from './online.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -71,6 +71,7 @@ function defaultDb() {
     files: [], // 单独添加的文件（不在监视文件夹中）
     ignored: [], // 从库中移除、扫描时跳过的论文 id
     fileIndex: {}, // path -> { size, mtimeMs, id }
+    words: {}, // 生词复习进度：规范化的单词 -> { box, due, reviews, lapses, lastAt, mastered }
   };
 }
 
@@ -625,6 +626,64 @@ async function handle(req, res) {
     });
     if (dir === null && process.platform === 'linux') return send(res, 200, { unsupported: true });
     return send(res, 200, dir ? { dir } : { cancelled: true });
+  }
+
+  // 生词复习：记一次结果（again 不认识 / hard 模糊 / good 认识 / easy 太简单），安排下次复习的日期
+  if (req.method === 'POST' && p === '/api/words/review') {
+    const { key, result } = await readJson(req);
+    if (!key || !['again', 'hard', 'good', 'easy'].includes(result)) return send(res, 400, { error: 'bad request' });
+    const w = (db.words[key] ||= { box: 0, due: '', reviews: 0, lapses: 0, lastAt: '', mastered: false });
+    const INTERVALS = [0, 1, 2, 4, 7, 15, 30]; // 每一级隔几天再复习
+    if (result === 'again') { w.box = 0; w.lapses++; }
+    else if (result === 'hard') w.box = Math.max(1, w.box);
+    else w.box = Math.min(INTERVALS.length - 1, w.box + (result === 'easy' ? 2 : 1));
+    const d = new Date(); d.setDate(d.getDate() + INTERVALS[w.box]);
+    w.due = localDate(d);
+    w.reviews++;
+    w.lastAt = new Date().toISOString();
+    if (w.box === INTERVALS.length - 1) w.mastered = true; // 一路记住到最后一级就算掌握了
+    else if (result === 'again') w.mastered = false;
+    const a = (db.activity[localDate()] ||= { seconds: 0, papers: [], annotations: 0 });
+    a.reviews = (a.reviews || 0) + 1;
+    save();
+    return send(res, 200, w);
+  }
+
+  // 生词：手动添加或修改（custom 表示不来自论文、是自己加的词）；from 是改名前的词，复习进度会跟着搬过去
+  if (req.method === 'POST' && p === '/api/words/upsert') {
+    const { from, word, trans, context, custom } = await readJson(req);
+    const key = norm(word);
+    if (!key) return send(res, 400, { error: '单词不能为空' });
+    let w = db.words[key];
+    if (from && from !== key && db.words[from]) { w = { ...db.words[from], ...(w || {}) }; delete db.words[from]; }
+    w ||= { box: 0, due: '', reviews: 0, lapses: 0, lastAt: '', mastered: false, createdAt: now() };
+    w.createdAt ||= now();
+    if (custom !== undefined) w.custom = !!custom;
+    if (w.custom || word !== undefined) w.word = String(word).trim();
+    if (trans !== undefined) w.trans = String(trans).trim();
+    if (context !== undefined) w.context = String(context).trim();
+    db.words[key] = w;
+    save();
+    return send(res, 200, { key, ...w });
+  }
+
+  // 生词：撤销删除时把原来的记录放回去
+  if (req.method === 'POST' && p === '/api/words/restore') {
+    const { key, w } = await readJson(req);
+    if (key && w && typeof w === 'object') { db.words[key] = w; save(); }
+    return send(res, 200, { ok: true });
+  }
+
+  // 生词：手动标记「已掌握」或取消，或者把复习进度清零
+  if (req.method === 'POST' && p === '/api/words/state') {
+    const { keys, mastered, reset } = await readJson(req);
+    for (const key of [].concat(keys || [])) {
+      if (reset) { delete db.words[key]; continue; }
+      const w = (db.words[key] ||= { box: 0, due: '', reviews: 0, lapses: 0, lastAt: '', mastered: false });
+      w.mastered = !!mastered;
+    }
+    save();
+    return send(res, 200, { ok: true });
   }
 
   // 退出程序（只限本机）

@@ -1,8 +1,9 @@
 // 页面路由：总览 / 论文库 / 批注汇总 / 设置 / 阅读器
-import { api, store, $, esc, STATUS, annsOf, progressOf, fmtMin, toast, today, allTags, allProjects, debounce, undoLast, inkOn } from './api.js';
+import { api, store, $, esc, STATUS, annsOf, progressOf, fmtMin, toast, today, allTags, allProjects, debounce, undoLast, inkOn, toastUndo } from './api.js';
 import { openReader, colorOf, labelOf, ANN_TYPES } from './reader.js';
 import { tr, trMsg, LANG, LOCALE, setLang } from './i18n.js';
 import { pickClassify, applyClassify, editHlColors } from './classify.js';
+import { viewWords, vocabEntries, dueCounts } from './words.js';
 
 const main = $('#main');
 let cleanup = null;
@@ -30,14 +31,15 @@ function route() {
     openReader(main, seg[1], { annId: params.get('ann') }).then(fn => { if (token === routeToken) cleanup = fn; else fn(); });
     return;
   }
-  const views = { '': viewDashboard, library: viewLibrary, notes: viewNotes, settings: viewSettings };
+  const views = { '': viewDashboard, library: viewLibrary, notes: viewNotes, settings: viewSettings, words: p => { cleanup = viewWords(main, p); } };
+  updateWordBadge();
   (views[seg[0] || ''] || viewDashboard)(params);
 }
 
 // ================================================================ 总览
 function streakDays() {
   const act = store.state.activity;
-  const active = d => (act[today(d)]?.seconds || 0) >= 60 || (act[today(d)]?.annotations || 0) > 0;
+  const active = d => (act[today(d)]?.seconds || 0) >= 60 || (act[today(d)]?.annotations || 0) > 0 || (act[today(d)]?.reviews || 0) > 0;
   const d = new Date();
   if (!active(d)) d.setDate(d.getDate() - 1); // 今天还没读也不算断
   let n = 0;
@@ -58,6 +60,7 @@ function viewDashboard() {
   const openQ = anns.filter(a => a.type === 'question' && !a.resolved);
   const reading = papers.filter(p => p.status === 'reading').sort((a, b) => (b.openedAt || '').localeCompare(a.openedAt || ''));
 
+  const wc = dueCounts();
   main.innerHTML = `
   <div class="page-wrap">
     <h1>${tr('总览')} <span class="muted h1sub">${new Date().toLocaleDateString(LOCALE, { month: 'long', day: 'numeric', weekday: 'long' })}</span></h1>
@@ -65,8 +68,12 @@ function viewDashboard() {
       <div class="btnrow">${store.state.isLocal ? `<button class="btn primary" data-act="reveal">${tr('📂 打开论文文件夹')}</button><button class="btn" data-act="scan">🔄 ${tr('重新扫描')}</button>` : ''}<a class="btn" href="#/library">${tr('去论文库上传')}</a></div></div>`}
     <div class="tiles">
       ${tile(tr('今天阅读'), fmtMin(act[today()]?.seconds), `${act[today()]?.papers?.length || 0} ${tr('篇论文')}`)}
-      ${tile(tr('连续阅读'), `${streakDays()} ${tr('天')}`, tr('每天读 1 分钟以上或写一条批注就算'))}
+      ${tile(tr('连续阅读'), `${streakDays()} ${tr('天')}`, tr('每天读 1 分钟以上、写一条批注或复习生词就算'))}
       ${tile(tr('本周'), fmtMin(weekSec), tr('读完 {n} 篇', { n: weekDone }))}
+      <a class="tile wordtile" href="${wc.todo ? '#/words?review' : '#/words'}"><div class="tlabel">${tr('生词')}${wc.todo ? `<span class="tgo">▶ ${tr('开始复习')}</span>` : ''}</div>
+        <div class="tvalue">${wc.todo ? tr('{n} 个待复习', { n: wc.todo }) : wc.total ? '👍' : '0'}</div>
+        <div class="tsub">${wc.total ? tr('已掌握 {a} / {b}', { a: wc.mastered, b: wc.total }) + (act[today()]?.reviews ? ' · ' + tr('今天复习了 {n} 次', { n: act[today()].reviews }) : '') : tr('读论文时按 W 标记生词')}</div>
+        ${wc.total ? `<div class="wordbar"><i style="flex:${wc.mastered};background:#0e9384"></i><i style="flex:${wc.learning + wc.due};background:#7cc4f5"></i><i style="flex:${wc.new};background:var(--line)"></i></div>` : ''}</a>
       ${tile(tr('论文总数'), papers.length, `<span class="sw" style="--c:${STATUS_COLORS.done}"></span>${tr('已读')} ${cnt.done} · <span class="sw" style="--c:${STATUS_COLORS.reading}"></span>${tr('在读')} ${cnt.reading} · <span class="sw" style="--c:${STATUS_COLORS.unread}"></span>${tr('待读')} ${cnt.unread}`)}
       ${tile(tr('批注'), anns.length, `<a href="#/notes?type=question">${openQ.length} ${tr('个问题没解决')}</a>`)}
     </div>
@@ -419,17 +426,60 @@ function viewLibrary(params) {
 }
 
 // ================================================================ 批注汇总
+// 每条批注都可以直接改内容、改类型/颜色、删除（可撤销）；问题和评论也可以不选原文直接添加
+function typeOptions(a) {
+  const opts = [['question', tr('❓ 问题')], ['comment', tr('💬 评论')],
+    ...store.state.config.highlightColors.map(c => [`highlight:${c.key}`, `■ ${tr('高亮 ·')} ${tr(c.label)}`]), ['word', tr('译 生词')]];
+  const cur = a.type === 'highlight' ? `highlight:${a.color}` : a.type;
+  return opts.map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`).join('');
+}
+
+function addNoteDialog(type, paperId) {
+  const papers = Object.values(store.state.papers).sort((a, b) => (b.openedAt || '').localeCompare(a.openedAt || '') || a.title.localeCompare(b.title));
+  if (!papers.length) return toast(tr('论文库还是空的。'));
+  const box = document.createElement('div');
+  box.className = 'modal';
+  box.innerHTML = `<div class="modalcard" role="dialog" aria-modal="true" style="width:min(520px,100%)">
+    <div class="modalhead"><b>${type === 'question' ? tr('＋ 添加问题') : tr('＋ 添加评论')}</b><span class="muted"></span><button class="btn ghost icon sm" data-x>×</button></div>
+    <div class="form">
+      <label>${tr('论文')}<select class="np-paper">${papers.map(p => `<option value="${p.id}"${p.id === paperId ? ' selected' : ''}>${esc(p.title)}</option>`).join('')}</select></label>
+      <label>${tr('页码')} <span class="muted">${tr('（可选）')}</span><input class="np-page" type="number" min="1" value="1" inputmode="numeric"></label>
+      <label>${type === 'question' ? tr('问题') : tr('评论')}<textarea class="np-note" rows="4" placeholder="${type === 'question' ? tr('写下你的问题…') : tr('写下你的评论…')}"></textarea></label>
+      <p class="muted small">${tr('想对某一句话提问或评论，可以在阅读页里选中那句话再添加，这样会标在原文上。')}</p>
+    </div>
+    <div class="modalfoot"><button class="btn ghost" data-x>${tr('取消')}</button><button class="btn primary" data-ok>${tr('添加')}</button></div>
+  </div>`;
+  document.body.appendChild(box);
+  const note = box.querySelector('.np-note');
+  setTimeout(() => note.focus(), 30);
+  return new Promise(resolve => {
+    const done = v => { box.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
+    const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) box.querySelector('[data-ok]').click(); };
+    document.addEventListener('keydown', onKey, true);
+    box.onclick = async e => {
+      if (e.target === box || e.target.closest('[data-x]')) return done(null);
+      if (!e.target.closest('[data-ok]')) return;
+      if (!note.value.trim()) { note.focus(); return toast(tr('先写点内容')); }
+      const pid = box.querySelector('.np-paper').value;
+      const max = store.state.papers[pid].numPages || 9999;
+      const page = Math.min(max, Math.max(1, Number(box.querySelector('.np-page').value) || 1));
+      done(await api.createAnn({ paperId: pid, type, note: note.value.trim(), text: '', rects: [], page, date: today() }));
+    };
+  });
+}
+
 function viewNotes(params) {
   const type = params.get('type') || 'question';
-  if (type === 'word') return viewVocab();
+  if (type === 'word') return location.replace('#/words');
   const filter = params.get('f') || (type === 'question' ? 'open' : 'all');
   const anns = Object.values(store.state.annotations)
     .filter(a => a.type === type && store.state.papers[a.paperId])
     .filter(a => type !== 'question' || filter === 'all' || (filter === 'open' ? !a.resolved : a.resolved));
   const byPaper = {};
   anns.forEach(a => (byPaper[a.paperId] ||= []).push(a));
-  const total = t => Object.values(store.state.annotations).filter(a => a.type === t).length;
+  const total = t => Object.values(store.state.annotations).filter(a => a.type === t && store.state.papers[a.paperId]).length;
   const hlList = store.state.config.highlightColors;
+  const canAdd = type === 'question' || type === 'comment';
   main.innerHTML = `
   <div class="page-wrap">
     <h1>${tr('批注汇总')}</h1>
@@ -438,21 +488,23 @@ function viewNotes(params) {
         <a href="#/notes?type=question" class="${type === 'question' ? 'on' : ''}">${tr('❓ 问题')} ${total('question')}</a>
         <a href="#/notes?type=comment" class="${type === 'comment' ? 'on' : ''}">${tr('💬 评论')} ${total('comment')}</a>
         <a href="#/notes?type=highlight" class="${type === 'highlight' ? 'on' : ''}">${tr('■ 高亮')} ${total('highlight')}</a>
-        <a href="#/notes?type=word">${tr('译 生词本')} ${vocabEntries().length}</a>
+        <a href="#/words">${tr('译 生词本')} ${vocabEntries().length} →</a>
       </div>
       ${type === 'question' ? `<div class="seg-ctl">${[['open', tr('未解决')], ['done', tr('已解决')], ['all', tr('全部')]].map(([k, v]) => `<a href="#/notes?type=question&f=${k}" class="${filter === k ? 'on' : ''}">${v}</a>`).join('')}</div>` : ''}
       ${type === 'highlight' ? `<span class="muted small">${hlList.map(c => `<span class="sw" style="--c:${c.color}"></span>${esc(tr(c.label))}`).join('　')}</span>` : ''}
+      ${canAdd ? `<button class="btn sm primary" data-add="">${type === 'question' ? tr('＋ 添加问题') : tr('＋ 添加评论')}</button>` : ''}
     </div>
-    ${anns.length ? '' : `<div class="empty">${type === 'question' && filter === 'open' ? tr('没有未解决的问题 👍') : tr('这里还是空的。读论文的时候选中文字就可以添加。')}</div>`}
+    ${anns.length ? `<p class="muted small">${tr('可以直接在这里修改内容、换类型或颜色、删除；改动会同步到论文里。')}</p>` : `<div class="empty">${type === 'question' && filter === 'open' ? tr('没有未解决的问题 👍') : tr('这里还是空的。读论文的时候选中文字就可以添加。')}</div>`}
     ${Object.entries(byPaper).sort((a, b) => b[1].length - a[1].length).map(([pid, list]) => `
       <section class="card">
-        <div class="cardhead"><h2><a href="#/read/${pid}">${esc(store.state.papers[pid].title)}</a></h2><span class="muted">${tr('{n} 条', { n: list.length })}</span></div>
+        <div class="cardhead"><h2><a href="#/read/${pid}">${esc(store.state.papers[pid].title)}</a></h2><span class="muted">${tr('{n} 条', { n: list.length })}</span>${canAdd ? `<button class="btn sm ghost" data-add="${pid}" title="${type === 'question' ? tr('＋ 添加问题') : tr('＋ 添加评论')}">＋</button>` : ''}</div>
         ${list.sort((a, b) => a.page - b.page).map(a => `
           <div class="noteitem" data-ann="${a.id}" style="--c:${colorOf(a)}">
-            <div class="annmeta"><span class="tag" style="--c:${colorOf(a)}">${esc(labelOf(a))}</span><a class="muted small" href="#/read/${pid}?ann=${a.id}">p.${a.page} ${tr('去原文 →')}</a></div>
-            <blockquote style="--c:${colorOf(a)}">${esc(a.text)}</blockquote>
-            ${type === 'highlight' ? (a.note ? `<div class="annnote">${esc(a.note)}</div>` : '') : `<textarea data-k="note" rows="2" placeholder="${type === 'question' ? tr('问题') : tr('评论')}">${esc(a.note)}</textarea>`}
-            ${type === 'question' ? `<textarea data-k="answer" rows="2" placeholder="${tr('答案…')}">${esc(a.answer)}</textarea>
+            <div class="annmeta"><span class="tag" style="--c:${colorOf(a)}">${esc(labelOf(a))}</span><a class="muted small" href="#/read/${pid}?ann=${a.id}">p.${a.page} ${tr('去原文 →')}</a>
+              <span class="noteacts"><select class="anntype" title="${tr('换类型或颜色')}">${typeOptions(a)}</select><button class="btn sm ghost danger" data-del title="${tr('删除')}">🗑</button></span></div>
+            ${a.text ? `<blockquote style="--c:${colorOf(a)}">${esc(a.text)}</blockquote>` : ''}
+            <textarea data-k="note" rows="${a.note ? 2 : 1}" placeholder="${type === 'question' ? tr('问题') : type === 'comment' ? tr('评论') : tr('备注（可选）')}">${esc(a.note)}</textarea>
+            ${type === 'question' ? `<textarea data-k="answer" rows="${a.answer ? 2 : 1}" placeholder="${tr('答案…')}">${esc(a.answer)}</textarea>
               <label class="resolve"><input type="checkbox" ${a.resolved ? 'checked' : ''}> ${tr('已解决')}</label>` : ''}
           </div>`).join('')}
       </section>`).join('')}
@@ -460,85 +512,32 @@ function viewNotes(params) {
   const save = debounce(t => api.updateAnn(t.closest('[data-ann]').dataset.ann, { [t.dataset.k]: t.value }).then(() => toast(tr('已保存'), 900)), 700);
   main.oninput = e => { if (e.target.dataset.k) save(e.target); };
   main.onchange = async e => {
+    const id = e.target.closest('[data-ann]')?.dataset.ann;
     if (e.target.matches('.resolve input')) {
-      await api.updateAnn(e.target.closest('[data-ann]').dataset.ann, { resolved: e.target.checked });
+      await api.updateAnn(id, { resolved: e.target.checked });
       toast(e.target.checked ? tr('✓ 已解决') : tr('已改回未解决'));
     }
-  };
-  cleanup = () => { main.oninput = main.onchange = null; };
-}
-
-// ================================================================ 生词本
-// 同一个单词（不分大小写）在多篇论文里出现时合并成一条
-function vocabEntries() {
-  const map = new Map();
-  for (const a of Object.values(store.state.annotations)) {
-    if (a.type !== 'word' || !store.state.papers[a.paperId]) continue;
-    const key = a.text.trim().toLowerCase();
-    const e = map.get(key) || { key, word: a.text.trim(), trans: '', anns: [], last: '' };
-    e.anns.push(a);
-    if (a.updatedAt > e.last) { e.last = a.updatedAt; if (a.note.trim()) e.trans = a.note.trim(); }
-    if (!e.trans && a.note.trim()) e.trans = a.note.trim();
-    map.set(key, e);
-  }
-  return [...map.values()];
-}
-
-function viewVocab() {
-  const sort = sessionStorage.getItem('pr-vocab-sort') || 'recent';
-  const list = vocabEntries().sort((a, b) => (sort === 'az' ? a.key.localeCompare(b.key) : b.last.localeCompare(a.last)));
-  const qa = Object.values(store.state.annotations);
-  const total = t => qa.filter(a => a.type === t).length;
-  main.innerHTML = `
-  <div class="page-wrap">
-    <h1>${tr('批注汇总')}</h1>
-    <div class="libfilters">
-      <div class="seg-ctl">
-        <a href="#/notes?type=question">${tr('❓ 问题')} ${total('question')}</a>
-        <a href="#/notes?type=comment">${tr('💬 评论')} ${total('comment')}</a>
-        <a href="#/notes?type=highlight">${tr('■ 高亮')} ${total('highlight')}</a>
-        <a href="#/notes?type=word" class="on">${tr('译 生词本')} ${list.length}</a>
-      </div>
-      <div class="seg-ctl"><button data-sort="recent" class="${sort === 'recent' ? 'on' : ''}">${tr('最近')}</button><button data-sort="az" class="${sort === 'az' ? 'on' : ''}">A–Z</button></div>
-      <input type="search" class="vsearch" placeholder="${tr('搜索单词或翻译')}" style="flex:1 1 180px">
-      ${list.length ? tr('<button class="btn sm" data-act="csv">导出 CSV</button>') : ''}
-    </div>
-    ${list.length ? `<section class="card"><table class="vocab">
-      <thead><tr><th>${tr('单词')}</th><th>${tr('翻译')}</th><th>${tr('出现在')}</th><th>${tr('英语词汇本')}</th></tr></thead>
-      <tbody>${list.map(e => `<tr data-key="${esc(e.key)}">
-        <td class="w">${esc(e.word)}</td>
-        <td class="t"><input value="${esc(e.trans)}" placeholder="${tr('（还没写翻译）')}"></td>
-        <td class="src">${e.anns.map(a => `<a href="#/read/${a.paperId}?ann=${a.id}" title="${esc(store.state.papers[a.paperId].title)}">${esc(store.state.papers[a.paperId].title.slice(0, 28))}${store.state.papers[a.paperId].title.length > 28 ? '…' : ''} p.${a.page}</a>`).join('<br>')}</td>
-        <td class="src">${store.vocab[e.key] ? `${tr('已收录')}<br>${esc(store.vocab[e.key].where)}` : e.trans ? tr('<span style="color:#0b6b60">已加入「论文生词」</span>') : tr('写好翻译后加入')}</td>
-      </tr>`).join('')}</tbody></table></section>
-      <p class="muted small">${tr('在这里改翻译，会同步到所有出现这个单词的地方。英语词汇本里还没有的词，会自动加到词汇本的「论文生词」里（刷新词汇本页面就能看到），读论文时的原句会作为例句。')}</p>`
-    : tr('<div class="empty">生词本还是空的。<br>读论文时选中不认识的单词，点「译 生词」（电脑上按 <kbd>W</kbd>），写下翻译，翻译就会直接显示在单词上方。</div>')}
-  </div>`;
-  const byKey = new Map(list.map(e => [e.key, e]));
-  const save = debounce(async (key, val) => {
-    for (const a of byKey.get(key).anns) if (a.note !== val) await api.updateAnn(a.id, { note: val });
-    toast(tr('已保存'), 900);
-  }, 600);
-  main.oninput = e => {
-    if (e.target.matches('.t input')) save(e.target.closest('tr').dataset.key, e.target.value.trim());
-    if (e.target.matches('.vsearch')) {
-      const q = e.target.value.trim().toLowerCase();
-      main.querySelectorAll('tbody tr').forEach(tr => { const en = byKey.get(tr.dataset.key); tr.hidden = q && !(en.key.includes(q) || en.trans.toLowerCase().includes(q)); });
+    if (e.target.matches('.anntype')) {
+      const [t, color] = e.target.value.split(':');
+      const a = store.state.annotations[id];
+      if (t === 'word' && a.text.trim().split(/\s+/).length > 4 && !confirm(tr('这条批注的原文比较长，确定改成生词吗？'))) { e.target.value = a.type === 'highlight' ? `highlight:${a.color}` : a.type; return; }
+      await api.updateAnn(id, color ? { type: t, color } : { type: t });
+      toast(t === type ? tr('已保存') : tr('已移到「{t}」', { t: e.target.selectedOptions[0].textContent }));
+      viewNotes(params);
     }
   };
-  main.onclick = e => {
-    const s = e.target.closest('[data-sort]');
-    if (s) { sessionStorage.setItem('pr-vocab-sort', s.dataset.sort); viewVocab(); }
-    if (e.target.closest('[data-act="csv"]')) {
-      const cell = v => `"${String(v).replace(/"/g, '""')}"`;
-      const rows = [[tr('单词'), tr('翻译'), tr('论文'), tr('页码')], ...list.map(en => [en.word, en.trans, en.anns.map(a => store.state.papers[a.paperId].title).join(' | '), en.anns.map(a => a.page).join(' | ')])];
-      const blob = new Blob(['\ufeff' + rows.map(r => r.map(cell).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
-      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${tr('生词本-')}${today()}.csv` });
-      a.click();
-      URL.revokeObjectURL(a.href);
+  main.onclick = async e => {
+    const add = e.target.closest('[data-add]');
+    if (add) { if (await addNoteDialog(type, add.dataset.add || undefined)) { toast(tr('已添加')); viewNotes(type === 'question' ? new URLSearchParams({ type, f: filter === 'done' ? 'open' : filter }) : params); } return; }
+    if (e.target.closest('[data-del]')) {
+      const id = e.target.closest('[data-ann]').dataset.ann;
+      const { id: _, ...copy } = store.state.annotations[id];
+      await api.deleteAnn(id);
+      viewNotes(params);
+      toastUndo(tr('已删除批注'), async () => { await api.createAnn(copy); viewNotes(params); });
     }
   };
-  cleanup = () => { main.oninput = main.onclick = null; };
+  cleanup = () => { main.oninput = main.onchange = main.onclick = null; };
 }
 
 // ================================================================ 设置
@@ -655,12 +654,24 @@ function viewSettings() {
   cleanup = () => { main.onclick = null; };
 }
 
+// 导航栏「生词」上的数字：今天要复习几个
+function updateWordBadge() {
+  const a = document.querySelector('.nav a[href="#/words"]');
+  if (!a || !store.state) return;
+  const n = dueCounts().todo;
+  let b = a.querySelector('.navbadge');
+  if (!b) { b = document.createElement('i'); b.className = 'navbadge'; a.appendChild(b); }
+  b.textContent = n > 99 ? '99+' : n;
+  b.hidden = !n;
+}
+
 // ================================================================ 快捷键
 const KEY_HELP = () => [
   [tr('全局'), [
     ['?', tr('显示这个快捷键列表')],
     ['/', tr('搜索论文库')],
-    ['⌥ 1 – 4', tr('总览 / 论文库 / 批注汇总 / 设置')],
+    ['⌥ 1 – 5', tr('总览 / 论文库 / 批注汇总 / 生词 / 设置')],
+    ['空格 · 1 – 4 · P', tr('生词复习：显示意思 · 打分 · 朗读')],
     ['⌘/Ctrl Z', tr('撤销刚才的删除')],
   ]],
   [tr('阅读：选中文字后'), [
@@ -711,7 +722,7 @@ function onGlobalKey(e) {
   const typing = e.target.closest?.('input, textarea, select, [contenteditable]');
   if (typing) { if (k === 'Escape' && e.target.matches('.search')) e.target.blur(); return; }
   if (k === 'z' && (e.metaKey || e.ctrlKey) && !e.shiftKey) { undoLast().then(done => done && e.preventDefault()); e.preventDefault(); return; }
-  if (e.altKey && /^Digit[1-4]$/.test(e.code)) { e.preventDefault(); location.hash = ['#/', '#/library', '#/notes', '#/settings'][Number(e.code.slice(5)) - 1]; return; }
+  if (e.altKey && /^Digit[1-5]$/.test(e.code)) { e.preventDefault(); location.hash = ['#/', '#/library', '#/notes', '#/words', '#/settings'][Number(e.code.slice(5)) - 1]; return; }
   if (k === '?') { e.preventDefault(); showShortcuts(); return; }
   if (document.body.classList.contains('in-reader')) return; // 阅读器里的其它键由 reader.js 处理
   if (libKeys) { libKeys(e, k); if (e.defaultPrevented) return; }

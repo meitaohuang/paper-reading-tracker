@@ -2,6 +2,7 @@
 import * as pdfjsLib from '/vendor/pdfjs/legacy/build/pdf.mjs';
 import { tr } from './i18n.js';
 import { pickClassify, editHlColors } from './classify.js';
+import { wordStatus } from './words.js';
 import { api, store, esc, STATUS, annsOf, progressOf, fmtMin, toast, toastUndo, inkOn, debounce, allTags, allProjects, norm, cleanWord } from './api.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/legacy/build/pdf.worker.mjs';
@@ -14,6 +15,8 @@ export const ANN_TYPES = {
   word: { label: tr('生词'), get color() { return typeColor('word'); }, icon: tr('译') },
 };
 export const hlColors = () => store.state.config.highlightColors;
+// 没有对应原文位置的批注（在「批注汇总」里直接添加的）放在那一页的顶部
+const rectsOf = a => (a.rects?.length ? a.rects : [{ page: a.page || 1, x: 0.06, y: 0.03, w: 0, h: 0 }]);
 export const colorOf = a => (a.type === 'highlight' ? hlColors().find(c => c.key === a.color)?.color || '#f7d046' : ANN_TYPES[a.type].color);
 export const labelOf = a => (a.type === 'highlight' ? `${tr('高亮 ·')} ${tr(hlColors().find(c => c.key === a.color)?.label || '')}` : ANN_TYPES[a.type].label);
 
@@ -248,11 +251,11 @@ export async function openReader(root, paperId, { annId } = {}) {
     for (const a of anns) {
       const color = colorOf(a);
       let markerDone = false;
-      for (const r of a.rects) {
+      for (const r of rectsOf(a)) {
         const p = pages[r.page - 1];
         if (!p) continue;
         const d = document.createElement('div');
-        d.className = `hl hl-${a.type}${a.type === 'question' && a.resolved ? ' resolved' : ''}`;
+        d.className = `hl hl-${a.type}${a.type === 'question' && a.resolved ? ' resolved' : ''}${a.type === 'word' && wordStatus(norm(a.text)) === 'mastered' ? ' mastered' : ''}`;
         d.dataset.ann = a.id;
         Object.assign(d.style, { left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
         d.style.setProperty('--c', color);
@@ -286,6 +289,14 @@ export async function openReader(root, paperId, { annId } = {}) {
   }
 
   // 生词和英语词汇本的关系
+  // 生词复习状态：和「生词」页联动
+  function wordReviewHtml(a) {
+    const key = norm(a.text), st = wordStatus(key), w = store.state.words?.[key];
+    const label = { new: tr('新词，还没复习'), due: tr('今天该复习了'), learning: tr('学习中 · 下次 {d}', { d: w?.due?.slice(5).replace('-', '/') || '' }), mastered: tr('已掌握') }[st];
+    return `<div class="wordrev"><span class="wstat ${st}">📖 ${label}</span>
+      <button class="btn ghost sm" data-act="master" data-v="${st === 'mastered' ? 0 : 1}">${st === 'mastered' ? tr('取消掌握') : tr('✓ 已掌握')}</button>
+      <a class="btn ghost sm" href="#/words">${tr('生词页 →')}</a></div>`;
+  }
   function vocabStatus(a) {
     if (!store.vocabAvailable) return '';
     const v = store.vocab[norm(a.text)];
@@ -551,7 +562,7 @@ export async function openReader(root, paperId, { annId } = {}) {
     pop.innerHTML = `
       <div class="pophead" style="--c:${colorOf(a)}"><span class="poptype">${esc(labelOf(a))}</span><span class="muted">${tr('第 {n} 页', { n: a.page })}</span><button class="btn ghost icon sm" data-act="close">×</button></div>
       <blockquote style="--c:${colorOf(a)}">${esc(a.text)}</blockquote>
-      ${a.type === 'word' ? vocabStatus(a) : ''}
+      ${a.type === 'word' ? vocabStatus(a) + wordReviewHtml(a) : ''}
       <textarea class="popnote${a.type === 'word' ? ' oneline' : ''}" rows="${a.type === 'word' ? 1 : 3}" placeholder="${isQ ? tr('写下你的问题…') : a.type === 'comment' ? tr('写下你的评论…') : a.type === 'word' ? tr('输入翻译，按回车完成') : tr('备注（可选）')}">${esc(a.note)}</textarea>
       ${isQ ? `<textarea class="popanswer" rows="2" placeholder="${tr('弄懂了？写下答案…')}">${esc(a.answer)}</textarea>
       <label class="resolve"><input type="checkbox" ${a.resolved ? 'checked' : ''}> ${tr('已解决')}</label>` : ''}
@@ -565,8 +576,9 @@ export async function openReader(root, paperId, { annId } = {}) {
   function positionPop(a) {
     if (window.innerWidth < 700) { pop.classList.add('sheet'); pop.style.left = pop.style.top = ''; return; }
     pop.classList.remove('sheet');
-    const r = a.rects[a.rects.length - 1];
+    const r = rectsOf(a).at(-1);
     const p = pages[r.page - 1];
+    if (!p) return;
     const b = p.el.getBoundingClientRect();
     const vb = viewer.getBoundingClientRect();
     const pw = pop.offsetWidth, ph = pop.offsetHeight;
@@ -606,6 +618,12 @@ export async function openReader(root, paperId, { annId } = {}) {
     if (!b) return;
     const id = popAnn;
     if (b.dataset.act === 'close') return hidePop();
+    if (b.dataset.act === 'master') {
+      const a = store.state.annotations[id];
+      await api.wordState([norm(a.text)], { mastered: b.dataset.v === '1' });
+      toast(b.dataset.v === '1' ? tr('已标记为掌握') : tr('已取消掌握'));
+      drawAnns(); openPop(id); return;
+    }
     if (b.dataset.act === 'hlcfg') { savePop.flush(); if (await editHlColors()) openPop(id); return; }
     if (b.dataset.act === 'del') return removeAnn(id);
     savePop.flush();
@@ -623,8 +641,9 @@ export async function openReader(root, paperId, { annId } = {}) {
   function jumpToAnn(id, { open = true } = {}) {
     const a = store.state.annotations[id];
     if (!a) return;
-    const r = a.rects[0];
+    const r = rectsOf(a)[0];
     const p = pages[r.page - 1];
+    if (!p) return;
     viewer.scrollTop = p.el.offsetTop + r.y * p.el.offsetHeight - viewer.clientHeight * 0.3;
     pagesEl.querySelectorAll(`[data-ann="${id}"]`).forEach(n => { n.classList.remove('flash'); void n.offsetWidth; n.classList.add('flash'); });
     if (!wide()) setSide(false);
@@ -648,7 +667,7 @@ export async function openReader(root, paperId, { annId } = {}) {
     root.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === sideTab));
     const p = store.state.papers[paperId];
     if (sideTab === 'anns') {
-      const all = annsOf(paperId).sort((a, b) => a.page - b.page || a.rects[0].y - b.rects[0].y);
+      const all = annsOf(paperId).sort((a, b) => a.page - b.page || rectsOf(a)[0].y - rectsOf(b)[0].y);
       const counts = { all: all.length, highlight: 0, comment: 0, question: 0, word: 0, open: 0 };
       for (const a of all) { counts[a.type]++; if (a.type === 'question' && !a.resolved) counts.open++; }
       const list = all.filter(a => annFilter === 'all' || (annFilter === 'open' ? a.type === 'question' && !a.resolved : a.type === annFilter));
