@@ -1,0 +1,30 @@
+{
+  "name": "paper-reading-tracker",
+  "version": "1.0.0",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "author": "LinanHuang004",
+  "license": "MIT",
+  "description": "Self-hosted paper reading tracker: PDF highlights, comments, questions, vocabulary, reading stats. Works on Mac/PC and iPad over LAN. 论文阅读管理：PDF 批注 + 论文库 + 阅读统计",
+  "dependencies": {
+    "pdfjs-dist": "^4.10.38"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "pdf",
+    "paper",
+    "reading",
+    "annotation",
+    "research",
+    "self-hosted"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LinanHuang004/paper-reading-tracker.git"
+  }
+}

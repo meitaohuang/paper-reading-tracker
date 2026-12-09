@@ -1,0 +1,14 @@
+# docker compose up -d   然后看日志里的访问地址和密钥：docker compose logs
+services:
+  paper-reader:
+    build: .
+    container_name: paper-reader
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      # 固定一个访问密钥，换成你自己的长随机字符串 / set your own long random key
+      ACCESS_KEY: "change-me-to-a-long-random-string"
+    volumes:
+      - ./data:/data        # 批注、笔记、统计 / annotations, notes, stats
+      - ./papers:/papers    # PDF 文件（可以换成你已有的论文文件夹）/ your PDF folder

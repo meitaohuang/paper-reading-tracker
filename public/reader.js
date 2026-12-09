@@ -1,0 +1,739 @@
+// PDF 阅读器：多色高亮 / 评论 / 问题 / 进度 / 阅读计时
+import * as pdfjsLib from '/vendor/pdfjs/legacy/build/pdf.mjs';
+import { api, store, esc, STATUS, annsOf, progressOf, fmtMin, toast, debounce, allTags, allProjects, norm, cleanWord } from './api.js';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/legacy/build/pdf.worker.mjs';
+
+export const ANN_TYPES = {
+  comment: { label: '评论', color: '#257de0', icon: '💬' },
+  question: { label: '问题', color: '#e5484d', icon: '❓' },
+  word: { label: '生词', color: '#0e9384', icon: '译' },
+};
+export const hlColors = () => store.state.config.highlightColors;
+export const colorOf = a => (a.type === 'highlight' ? hlColors().find(c => c.key === a.color)?.color || '#f7d046' : ANN_TYPES[a.type].color);
+export const labelOf = a => (a.type === 'highlight' ? `高亮 · ${hlColors().find(c => c.key === a.color)?.label || ''}` : ANN_TYPES[a.type].label);
+
+const NOTE_FIELDS = [
+  ['problem', '要解决什么问题？'],
+  ['method', '核心方法 / 创新点'],
+  ['results', '实验与结论'],
+  ['limits', '局限 / 可以改进的地方'],
+  ['takeaways', '对我的启发（和我的项目有什么关系）'],
+  ['vocab', '生词 / 术语'],
+];
+
+export async function openReader(root, paperId, { annId } = {}) {
+  const paper = store.state.papers[paperId];
+  if (!paper) { root.innerHTML = `<div class="empty">找不到这篇论文。<a href="#/library">返回论文库</a></div>`; return () => {}; }
+
+  const wide = () => window.innerWidth >= 1100;
+  let sideOpen = wide();
+  let sideTab = annId ? 'anns' : (localStorage.getItem('pr-side-tab') || 'anns');
+  let annFilter = 'all';
+
+  root.innerHTML = `
+  <div class="reader">
+    <header class="rbar">
+      <a class="btn ghost icon" href="#/library" title="返回论文库">←</a>
+      <div class="rtitle" title="${esc(paper.title)}">${esc(paper.title)}</div>
+      <div class="rtools">
+        <span class="pageinfo"><input class="pageinput" inputmode="numeric" value="1"> / <span class="pagecount">…</span></span>
+        <button class="btn ghost icon" data-act="zoomout" title="缩小">−</button>
+        <button class="btn ghost zoomlabel" data-act="fit" title="适应宽度">100%</button>
+        <button class="btn ghost icon" data-act="zoomin" title="放大">+</button>
+        <select class="statussel">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+        <button class="btn ghost transtoggle" data-act="trans" title="显示/隐藏生词翻译">译</button>
+        <button class="btn ghost" data-act="side" title="侧边栏">☰ 批注</button>
+      </div>
+    </header>
+    <div class="rbody">
+      <div class="viewer"><div class="pages"></div><div class="loading">正在打开 PDF…</div></div>
+      <aside class="rside">
+        <div class="tabs">
+          <button data-tab="anns">批注</button><button data-tab="notes">笔记</button><button data-tab="info">信息</button>
+        </div>
+        <div class="sidebody"></div>
+      </aside>
+    </div>
+    <div class="donebanner hidden">已经读到最后一页了 <button class="btn primary sm" data-act="markdone">标记为已读</button> <button class="btn ghost sm" data-act="closebanner">×</button></div>
+  </div>`;
+
+  const el = sel => root.querySelector(sel);
+  const viewer = el('.viewer'), pagesEl = el('.pages'), side = el('.rside'), sideBody = el('.sidebody');
+  const readerEl = el('.reader');
+  const selbar = document.createElement('div');
+  selbar.className = 'selbar hidden';
+  const pop = document.createElement('div');
+  pop.className = 'annpop hidden';
+  document.body.append(selbar, pop);
+
+  const cleanups = [() => selbar.remove(), () => pop.remove()];
+  const on = (target, ev, fn, opts) => { target.addEventListener(ev, fn, opts); cleanups.push(() => target.removeEventListener(ev, fn, opts)); };
+
+  // ------------------------------------------------------------ 打开 PDF
+  let doc;
+  try {
+    doc = await pdfjsLib.getDocument({
+      url: `/api/papers/${paperId}/pdf`,
+      isEvalSupported: false,
+      cMapUrl: '/vendor/pdfjs/cmaps/',
+      cMapPacked: true,
+      standardFontDataUrl: '/vendor/pdfjs/standard_fonts/',
+    }).promise;
+  } catch (e) {
+    el('.loading').textContent = `打不开这个 PDF：${e.message}（文件可能被移动或删除，可以回到论文库重新扫描）`;
+    return () => cleanups.forEach(f => f());
+  }
+  el('.loading').remove();
+  const N = doc.numPages;
+  el('.pagecount').textContent = N;
+
+  const pages = []; // { num, page, base:{w,h}, el, canvas, hl, tl, rendered, task }
+  for (let i = 1; i <= N; i++) {
+    const page = await doc.getPage(i);
+    const vp = page.getViewport({ scale: 1 });
+    const div = document.createElement('div');
+    div.className = 'page';
+    div.dataset.page = i;
+    div.innerHTML = `<canvas></canvas><div class="hl-layer"></div><div class="textLayer"></div><div class="mk-layer"></div><div class="pagenum">${i}</div>`;
+    pagesEl.appendChild(div);
+    pages.push({ num: i, page, base: { w: vp.width, h: vp.height }, el: div, canvas: div.querySelector('canvas'), hl: div.querySelector('.hl-layer'), tl: div.querySelector('.textLayer'), mk: div.querySelector('.mk-layer'), rendered: false, task: null });
+  }
+
+  // 首次打开：状态 → 在读
+  const patch = {};
+  if (paper.numPages !== N) patch.numPages = N;
+  if (paper.status === 'unread') patch.status = 'reading';
+  patch.openedAt = new Date().toISOString();
+  api.updatePaper(paperId, patch).catch(() => {});
+
+  // ------------------------------------------------------------ 缩放与渲染
+  const maxBaseW = Math.max(...pages.map(p => p.base.w));
+  let zoomMode = localStorage.getItem('pr-zoom') || 'fit';
+  let scale = 1;
+  const fitScale = () => Math.max(0.4, Math.min(3, (viewer.clientWidth - (window.innerWidth < 700 ? 12 : 48)) / maxBaseW));
+
+  function currentAnchor() {
+    const top = viewer.scrollTop;
+    for (const p of pages) {
+      const t = p.el.offsetTop, h = p.el.offsetHeight;
+      if (t + h > top) return { num: p.num, frac: Math.max(0, (top - t) / h) };
+    }
+    return { num: 1, frac: 0 };
+  }
+  function scrollToAnchor({ num, frac }) {
+    const p = pages[num - 1];
+    if (p) viewer.scrollTop = p.el.offsetTop + frac * p.el.offsetHeight;
+  }
+
+  function layout(newScale, anchor = currentAnchor()) {
+    scale = newScale;
+    for (const p of pages) {
+      p.task?.cancel();
+      p.task = null;
+      p.rendered = false;
+      p.el.style.width = `${p.base.w * scale}px`;
+      p.el.style.height = `${p.base.h * scale}px`;
+      p.el.style.setProperty('--scale-factor', scale);
+      p.canvas.width = p.canvas.height = 0;
+      p.tl.innerHTML = '';
+    }
+    el('.zoomlabel').textContent = `${Math.round(scale * 100)}%`;
+    scrollToAnchor(anchor);
+    queueRender();
+  }
+
+  function setZoom(mode) {
+    zoomMode = mode;
+    localStorage.setItem('pr-zoom', mode);
+    layout(mode === 'fit' ? fitScale() : Number(mode));
+  }
+
+  const MAX_RENDERED = 10;
+  const renderedOrder = [];
+  async function renderPage(p) {
+    if (p.rendered) return;
+    p.rendered = true;
+    const vp = p.page.getViewport({ scale });
+    // iPad Safari 单个 canvas 像素上限约 16M，超过就降低清晰度
+    let dpr = window.devicePixelRatio || 1;
+    while (vp.width * vp.height * dpr * dpr > 14e6 && dpr > 1) dpr -= 0.25;
+    const c = p.canvas;
+    c.width = Math.floor(vp.width * dpr);
+    c.height = Math.floor(vp.height * dpr);
+    c.style.width = `${vp.width}px`;
+    c.style.height = `${vp.height}px`;
+    const myScale = scale;
+    p.task = p.page.render({ canvasContext: c.getContext('2d'), viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null });
+    try { await p.task.promise; } catch { return; }
+    if (myScale !== scale) return;
+    p.tl.innerHTML = '';
+    const tl = new pdfjsLib.TextLayer({ textContentSource: p.page.streamTextContent(), container: p.tl, viewport: vp });
+    try { await tl.render(); } catch { return; }
+    const end = document.createElement('div');
+    end.className = 'endOfContent';
+    p.tl.appendChild(end);
+    // 释放离得远的页面，节省 iPad 内存
+    renderedOrder.push(p);
+    while (renderedOrder.length > MAX_RENDERED) {
+      const cur = currentAnchor().num;
+      renderedOrder.sort((a, b) => Math.abs(b.num - cur) - Math.abs(a.num - cur));
+      const far = renderedOrder.shift();
+      if (Math.abs(far.num - cur) <= 2) { renderedOrder.push(far); break; }
+      far.rendered = false; far.canvas.width = far.canvas.height = 0; far.tl.innerHTML = '';
+    }
+  }
+
+  let renderQueued = false;
+  function queueRender() {
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => {
+      renderQueued = false;
+      const top = viewer.scrollTop - viewer.clientHeight, bottom = viewer.scrollTop + viewer.clientHeight * 2;
+      for (const p of pages) {
+        const t = p.el.offsetTop;
+        if (t + p.el.offsetHeight > top && t < bottom) renderPage(p);
+      }
+    });
+  }
+
+  // ------------------------------------------------------------ 进度与计时
+  let curPage = 1;
+  let maxPage = paper.maxPage || 0;
+  const saveProgress = debounce(() => api.updatePaper(paperId, { lastPage: curPage, maxPage }).catch(() => {}), 1500);
+  let bannerShown = false;
+  function onScroll() {
+    queueRender();
+    lastActive = Date.now();
+    hideSelbarIfNoSelection();
+    const probe = viewer.scrollTop + viewer.clientHeight * 0.35;
+    let n = 1;
+    for (const p of pages) { if (p.el.offsetTop <= probe) n = p.num; else break; }
+    if (n !== curPage) {
+      curPage = n;
+      el('.pageinput').value = n;
+    }
+    const seen = viewer.scrollTop + viewer.clientHeight >= viewer.scrollHeight - 40 ? N : n;
+    if (seen > maxPage) {
+      maxPage = seen;
+      if (maxPage >= N && store.state.papers[paperId].status !== 'done' && !bannerShown) {
+        bannerShown = true;
+        el('.donebanner').classList.remove('hidden');
+      }
+    }
+    saveProgress();
+  }
+  on(viewer, 'scroll', onScroll, { passive: true });
+
+  let lastActive = Date.now(), pendingSeconds = 0;
+  const markActive = () => { lastActive = Date.now(); };
+  for (const ev of ['pointerdown', 'pointermove', 'keydown', 'touchstart', 'wheel']) on(window, ev, markActive, { passive: true });
+  const TICK = 15;
+  const timer = setInterval(() => {
+    if (document.visibilityState === 'visible' && Date.now() - lastActive < 3 * 60 * 1000) pendingSeconds += TICK;
+    if (pendingSeconds >= 60) { api.activity(paperId, pendingSeconds); pendingSeconds = 0; }
+  }, TICK * 1000);
+  cleanups.push(() => { clearInterval(timer); api.activity(paperId, pendingSeconds); saveProgress.flush(); });
+  on(document, 'visibilitychange', () => { if (document.visibilityState === 'hidden') { api.activity(paperId, pendingSeconds); pendingSeconds = 0; saveProgress.flush(); } });
+
+  // ------------------------------------------------------------ 批注绘制
+  function drawAnns() {
+    for (const p of pages) { p.hl.innerHTML = ''; p.mk.innerHTML = ''; }
+    const anns = annsOf(paperId);
+    for (const a of anns) {
+      const color = colorOf(a);
+      let markerDone = false;
+      for (const r of a.rects) {
+        const p = pages[r.page - 1];
+        if (!p) continue;
+        const d = document.createElement('div');
+        d.className = `hl hl-${a.type}${a.type === 'question' && a.resolved ? ' resolved' : ''}`;
+        d.dataset.ann = a.id;
+        Object.assign(d.style, { left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
+        d.style.setProperty('--c', color);
+        p.hl.appendChild(d);
+        if (a.type === 'word' && !markerDone) {
+          markerDone = true;
+          if (a.note.trim()) {
+            const t = document.createElement('div');
+            t.className = 'trans';
+            t.dataset.ann = a.id;
+            t.textContent = a.note.trim();
+            t.style.left = `${r.x * 100}%`;
+            t.style.bottom = `${(1 - r.y) * 100}%`;
+            t.style.fontSize = `calc(var(--scale-factor) * ${Math.max(6.5, r.h * p.base.h * 0.78).toFixed(2)}px)`;
+            p.mk.appendChild(t);
+          }
+        }
+        if (!markerDone && (a.type !== 'highlight' || a.note)) {
+          markerDone = true;
+          const m = document.createElement('button');
+          m.className = `marker mk-${a.type}${a.resolved ? ' resolved' : ''}`;
+          m.dataset.ann = a.id;
+          m.style.top = `${r.y * 100}%`;
+          m.style.setProperty('--c', color);
+          m.textContent = a.type === 'question' ? (a.resolved ? '✓' : '?') : a.type === 'comment' ? '💬' : '✎';
+          m.title = a.note || labelOf(a);
+          p.mk.appendChild(m);
+        }
+      }
+    }
+  }
+
+  // 生词和英语词汇本的关系
+  function vocabStatus(a) {
+    if (!store.vocabAvailable) return '';
+    const v = store.vocab[norm(a.text)];
+    if (v) return `<div class="vocabstat in">📘 词汇本已收录（${esc(v.where)}）：${esc(v.zh)}</div>`;
+    return `<div class="vocabstat add">${a.note.trim() ? '➕ 已自动加入词汇本「论文生词」' : '写好翻译后，会自动加入英语词汇本'}</div>`;
+  }
+
+  // 取选中文字所在的那句话（加入词汇本时作为例句）
+  function contextOf(range) {
+    let node = range.startContainer, off = range.startOffset;
+    const el = node.nodeType === 1 ? node : node.parentElement;
+    const tl = el?.closest('.textLayer');
+    if (!tl) return '';
+    if (node.nodeType === 1) {
+      const w = document.createTreeWalker(node.childNodes[off] || node, NodeFilter.SHOW_TEXT);
+      node = w.nextNode(); off = 0;
+      if (!node) return '';
+    }
+    let text = '', pos = -1;
+    const walker = document.createTreeWalker(tl, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.nodeType === 1) { if (n.tagName === 'BR') text += ' '; continue; }
+      if (n === node) pos = text.length + off;
+      text += n.textContent;
+    }
+    if (pos < 0) return '';
+    const before = text.slice(Math.max(0, pos - 280), pos);
+    const m = before.match(/.*[.!?]\s+(?=\S)/s);
+    let start = m ? pos - before.length + m[0].length : Math.max(0, pos - 280);
+    const afterText = text.slice(pos, pos + 320);
+    const e = afterText.search(/[.!?](\s|$)/);
+    const end = e >= 0 ? pos + e + 1 : pos + afterText.length;
+    let s = text.slice(start, end).replace(/(\p{L})-\s+(\p{L})/gu, '$1$2').replace(/\s+/g, ' ').trim();
+    if (!m && start > 0) s = '…' + s;
+    if (e < 0) s += '…';
+    return s.length > 400 ? s.slice(0, 400) + '…' : s;
+  }
+
+  // ------------------------------------------------------------ 选择文字 → 工具条
+  let pending = null; // { text, rects }
+
+  function collectRects(range) {
+    const out = [];
+    const boxes = pages.filter(p => p.rendered).map(p => ({ p, b: p.el.getBoundingClientRect() }));
+    for (const r of range.getClientRects()) {
+      if (r.width < 1 || r.height < 1) continue;
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      const hit = boxes.find(({ b }) => cx >= b.left && cx <= b.right && cy >= b.top && cy <= b.bottom);
+      if (!hit) continue;
+      const { b, p } = hit;
+      const n = { page: p.num, x: (r.left - b.left) / b.width, y: (r.top - b.top) / b.height, w: r.width / b.width, h: r.height / b.height };
+      if (n.h > 0.08 || (n.w > 0.97 && n.h > 0.03)) continue; // 过滤 PDF.js 的辅助元素
+      out.push(n);
+    }
+    // 同一行的矩形合并
+    out.sort((a, b) => a.page - b.page || a.y - b.y || a.x - b.x);
+    const merged = [];
+    for (const r of out) {
+      const last = merged[merged.length - 1];
+      if (last && last.page === r.page && Math.abs((last.y + last.h / 2) - (r.y + r.h / 2)) < Math.min(last.h, r.h) * 0.6 && r.x <= last.x + last.w + 0.02) {
+        const x1 = Math.min(last.x, r.x), y1 = Math.min(last.y, r.y);
+        const x2 = Math.max(last.x + last.w, r.x + r.w), y2 = Math.max(last.y + last.h, r.y + r.h);
+        Object.assign(last, { x: x1, y: y1, w: x2 - x1, h: y2 - y1 });
+      } else merged.push({ ...r });
+    }
+    const round = v => Math.round(v * 1e5) / 1e5;
+    return merged.map(r => ({ page: r.page, x: round(r.x), y: round(r.y), w: round(r.w), h: round(r.h) }));
+  }
+
+  function selbarHtml() {
+    return `
+      ${hlColors().map(c => `<button class="dot" data-hl="${c.key}" style="--c:${c.color}" title="${esc(c.label)}"></button>`).join('')}
+      <span class="sep"></span>
+      <button class="selbtn" data-new="comment" style="--c:${ANN_TYPES.comment.color}">💬 评论</button>
+      <button class="selbtn" data-new="question" style="--c:${ANN_TYPES.question.color}">❓ 问题</button>
+      <button class="selbtn" data-new="word" style="--c:${ANN_TYPES.word.color}">译 生词</button>`;
+  }
+
+  const onSelChange = debounce(() => {
+    const sel = window.getSelection();
+    if (!sel.rangeCount || sel.isCollapsed) { if (!selbar.contains(document.activeElement)) hideSelbar(); return; }
+    const range = sel.getRangeAt(0);
+    if (!pagesEl.contains(range.commonAncestorContainer)) return;
+    const text = sel.toString().replace(/\s+/g, ' ').trim();
+    if (!text) return;
+    const rects = collectRects(range);
+    if (!rects.length) return;
+    pending = { text, rects, context: contextOf(range) };
+    hidePop();
+    selbar.innerHTML = selbarHtml();
+    selbar.classList.remove('hidden');
+    const cr = [...range.getClientRects()].filter(r => r.width > 1);
+    const last = cr[cr.length - 1] || range.getBoundingClientRect();
+    const first = cr[0] || last;
+    const bw = selbar.offsetWidth, bh = selbar.offsetHeight;
+    // 放在选区下方（iPad 自带的“拷贝”菜单在上方）
+    let top = last.bottom + 12;
+    if (top + bh > window.innerHeight - 8) top = Math.max(8, first.top - bh - 12);
+    let left = Math.min(Math.max(8, last.right - bw / 2), window.innerWidth - bw - 8);
+    selbar.style.top = `${top}px`;
+    selbar.style.left = `${left}px`;
+  }, 220);
+  on(document, 'selectionchange', onSelChange);
+
+  function hideSelbar() { selbar.classList.add('hidden'); pending = null; }
+  function hideSelbarIfNoSelection() { const s = window.getSelection(); if (!s || s.isCollapsed) hideSelbar(); }
+
+  // 防止点工具条时丢失选区
+  on(selbar, 'pointerdown', e => e.preventDefault());
+  on(selbar, 'mousedown', e => e.preventDefault());
+  on(selbar, 'click', async e => {
+    const b = e.target.closest('button');
+    if (!b || !pending) return;
+    const base = { paperId, text: pending.text, rects: pending.rects, page: pending.rects[0].page };
+    const ctx = pending.context;
+    if (b.dataset.hl) {
+      await createAnn({ ...base, type: 'highlight', color: b.dataset.hl });
+    } else if (b.dataset.new) {
+      const extra = {};
+      if (b.dataset.new === 'word') {
+        base.text = cleanWord(base.text);
+        extra.context = ctx;
+        // 自动填翻译：先找以前在论文里写过的翻译，再找英语词汇本里的意思
+        const key = norm(base.text);
+        const prev = Object.values(store.state.annotations).filter(x => x.type === 'word' && x.note && norm(x.text) === key).sort((x, y) => y.createdAt.localeCompare(x.createdAt))[0];
+        if (prev) extra.note = prev.note;
+        else if (store.vocab[key]) extra.note = store.vocab[key].zh;
+      }
+      const a = await createAnn({ ...base, ...extra, type: b.dataset.new });
+      openPop(a.id, { focus: true });
+    }
+  });
+
+  async function createAnn(a) {
+    window.getSelection().removeAllRanges();
+    hideSelbar();
+    return api.createAnn(a);
+  }
+
+  // 键盘快捷键：1-4 高亮，C 评论，Q 问题
+  on(document, 'keydown', e => {
+    if (e.target.closest('input, textarea, select')) return;
+    if (pending && !selbar.classList.contains('hidden')) {
+      const colors = hlColors();
+      const i = Number(e.key) - 1;
+      if (colors[i]) { e.preventDefault(); selbar.querySelector(`[data-hl="${colors[i].key}"]`).click(); }
+      else if (e.key === 'c' || e.key === 'C') { e.preventDefault(); selbar.querySelector('[data-new="comment"]').click(); }
+      else if (e.key === 'q' || e.key === 'Q') { e.preventDefault(); selbar.querySelector('[data-new="question"]').click(); }
+      else if (e.key === 'w' || e.key === 'W') { e.preventDefault(); selbar.querySelector('[data-new="word"]').click(); }
+    }
+    if (e.key === 'Escape') { hidePop(); hideSelbar(); }
+  });
+
+  // 文本层的选择优化（避免选中整页）
+  on(pagesEl, 'pointerdown', e => {
+    const tl = e.target.closest('.textLayer');
+    if (tl) tl.classList.add('selecting');
+  });
+  on(document, 'pointerup', () => pagesEl.querySelectorAll('.textLayer.selecting').forEach(t => t.classList.remove('selecting')));
+
+  // ------------------------------------------------------------ 点击已有批注
+  on(pagesEl, 'click', e => {
+    const m = e.target.closest('.marker, .trans');
+    if (m) { openPop(m.dataset.ann); return; }
+    const s = window.getSelection();
+    if (s && !s.isCollapsed) return;
+    const pageEl = e.target.closest('.page');
+    if (!pageEl) return;
+    const b = pageEl.getBoundingClientRect();
+    const x = (e.clientX - b.left) / b.width, y = (e.clientY - b.top) / b.height, num = Number(pageEl.dataset.page);
+    const hit = annsOf(paperId).find(a => a.rects.some(r => r.page === num && x >= r.x && x <= r.x + r.w && y >= r.y - 0.002 && y <= r.y + r.h + 0.002));
+    if (hit) openPop(hit.id);
+    else hidePop();
+  });
+
+  let popAnn = null;
+  function openPop(id, { focus = false } = {}) {
+    const a = store.state.annotations[id];
+    if (!a) return;
+    popAnn = id;
+    hideSelbar();
+    const typeBtns = `
+      ${hlColors().map(c => `<button class="dot${a.type === 'highlight' && a.color === c.key ? ' on' : ''}" data-set-hl="${c.key}" style="--c:${c.color}" title="${esc(c.label)}"></button>`).join('')}
+      <span class="sep"></span>
+      <button class="chip${a.type === 'comment' ? ' on' : ''}" data-set-type="comment" style="--c:${ANN_TYPES.comment.color}">💬 评论</button>
+      <button class="chip${a.type === 'question' ? ' on' : ''}" data-set-type="question" style="--c:${ANN_TYPES.question.color}">❓ 问题</button>
+      <button class="chip${a.type === 'word' ? ' on' : ''}" data-set-type="word" style="--c:${ANN_TYPES.word.color}">译 生词</button>`;
+    const isQ = a.type === 'question';
+    pop.innerHTML = `
+      <div class="pophead" style="--c:${colorOf(a)}"><span class="poptype">${esc(labelOf(a))}</span><span class="muted">第 ${a.page} 页</span><button class="btn ghost icon sm" data-act="close">×</button></div>
+      <blockquote style="--c:${colorOf(a)}">${esc(a.text)}</blockquote>
+      ${a.type === 'word' ? vocabStatus(a) : ''}
+      <textarea class="popnote${a.type === 'word' ? ' oneline' : ''}" rows="${a.type === 'word' ? 1 : 3}" placeholder="${isQ ? '写下你的问题…' : a.type === 'comment' ? '写下你的评论…' : a.type === 'word' ? '输入翻译，按回车完成' : '备注（可选）'}">${esc(a.note)}</textarea>
+      ${isQ ? `<textarea class="popanswer" rows="2" placeholder="弄懂了？写下答案…">${esc(a.answer)}</textarea>
+      <label class="resolve"><input type="checkbox" ${a.resolved ? 'checked' : ''}> 已解决</label>` : ''}
+      <div class="poptypes">${typeBtns}</div>
+      <div class="popfoot"><button class="btn danger sm" data-act="del">删除</button><span class="savehint muted"></span></div>`;
+    pop.classList.remove('hidden');
+    positionPop(a);
+    if (focus) setTimeout(() => { const t = pop.querySelector('.popnote'); t.focus(); t.select(); }, 50);
+    pages.forEach(p => p.el.querySelectorAll(`[data-ann="${id}"]`).forEach(n => n.classList.add('active')));
+  }
+  function positionPop(a) {
+    if (window.innerWidth < 700) { pop.classList.add('sheet'); pop.style.left = pop.style.top = ''; return; }
+    pop.classList.remove('sheet');
+    const r = a.rects[a.rects.length - 1];
+    const p = pages[r.page - 1];
+    const b = p.el.getBoundingClientRect();
+    const vb = viewer.getBoundingClientRect();
+    const pw = pop.offsetWidth, ph = pop.offsetHeight;
+    let top = b.top + (r.y + r.h) * b.height + 10;
+    if (top + ph > window.innerHeight - 10) top = Math.max(vb.top + 8, b.top + r.y * b.height - ph - 10);
+    let left = b.left + (r.x + r.w / 2) * b.width - pw / 2;
+    left = Math.min(Math.max(vb.left + 8, left), vb.right - pw - 8);
+    pop.style.top = `${top}px`;
+    pop.style.left = `${left}px`;
+  }
+  function hidePop() {
+    if (!popAnn) return;
+    flushPopEdits();
+    pop.classList.add('hidden');
+    pagesEl.querySelectorAll('.active').forEach(n => n.classList.remove('active'));
+    popAnn = null;
+  }
+  const savePop = debounce(async () => {
+    if (!popAnn) return;
+    const note = pop.querySelector('.popnote')?.value ?? '';
+    const answer = pop.querySelector('.popanswer')?.value;
+    const a = store.state.annotations[popAnn];
+    if (!a || (a.note === note && (answer === undefined || a.answer === answer))) return;
+    await api.updateAnn(popAnn, answer === undefined ? { note } : { note, answer });
+    const h = pop.querySelector('.savehint'); if (h) h.textContent = '已保存';
+  }, 500);
+  function flushPopEdits() { savePop.flush(); }
+  on(pop, 'input', e => { if (e.target.matches('textarea')) { pop.querySelector('.savehint').textContent = '…'; savePop(); } });
+  on(pop, 'keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.matches('.popnote.oneline')) { e.preventDefault(); hidePop(); }
+  });
+  on(pop, 'change', async e => {
+    if (e.target.matches('.resolve input')) { await api.updateAnn(popAnn, { resolved: e.target.checked }); openPop(popAnn); }
+  });
+  on(pop, 'click', async e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const id = popAnn;
+    if (b.dataset.act === 'close') return hidePop();
+    if (b.dataset.act === 'del') {
+      if (!confirm('删除这条批注？')) return;
+      popAnn = null; pop.classList.add('hidden');
+      await api.deleteAnn(id);
+      return;
+    }
+    savePop.flush();
+    if (b.dataset.setHl) { await api.updateAnn(id, { type: 'highlight', color: b.dataset.setHl }); openPop(id); }
+    if (b.dataset.setType) { await api.updateAnn(id, { type: b.dataset.setType }); openPop(id, { focus: true }); }
+  });
+  on(document, 'pointerdown', e => {
+    if (popAnn && !pop.contains(e.target) && !e.target.closest('.marker, .trans, .hl, .annitem')) {
+      // 点在页面其它地方：交给 click 处理（可能是另一条批注）
+      if (!e.target.closest('.page')) hidePop();
+    }
+  });
+
+  // ------------------------------------------------------------ 跳转
+  function jumpToAnn(id, { open = true } = {}) {
+    const a = store.state.annotations[id];
+    if (!a) return;
+    const r = a.rects[0];
+    const p = pages[r.page - 1];
+    viewer.scrollTop = p.el.offsetTop + r.y * p.el.offsetHeight - viewer.clientHeight * 0.3;
+    pagesEl.querySelectorAll(`[data-ann="${id}"]`).forEach(n => { n.classList.remove('flash'); void n.offsetWidth; n.classList.add('flash'); });
+    if (!wide()) setSide(false);
+    if (open) setTimeout(() => openPop(id), 80);
+  }
+  function jumpToPage(n) {
+    n = Math.min(N, Math.max(1, n | 0));
+    viewer.scrollTop = pages[n - 1].el.offsetTop - 8;
+  }
+  on(el('.pageinput'), 'change', e => jumpToPage(Number(e.target.value)));
+  on(el('.pageinput'), 'focus', e => e.target.select());
+
+  // ------------------------------------------------------------ 侧边栏
+  function setSide(open) {
+    sideOpen = open;
+    readerEl.classList.toggle('side-open', open);
+    if (zoomMode === 'fit') requestAnimationFrame(() => layout(fitScale()));
+  }
+
+  function renderSide() {
+    root.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === sideTab));
+    const p = store.state.papers[paperId];
+    if (sideTab === 'anns') {
+      const all = annsOf(paperId).sort((a, b) => a.page - b.page || a.rects[0].y - b.rects[0].y);
+      const counts = { all: all.length, highlight: 0, comment: 0, question: 0, word: 0, open: 0 };
+      for (const a of all) { counts[a.type]++; if (a.type === 'question' && !a.resolved) counts.open++; }
+      const list = all.filter(a => annFilter === 'all' || (annFilter === 'open' ? a.type === 'question' && !a.resolved : a.type === annFilter));
+      sideBody.innerHTML = `
+        <div class="filters">
+          ${[['all', '全部'], ['highlight', '高亮'], ['comment', '评论'], ['question', '问题'], ['open', '未解决'], ['word', '生词']].map(([k, v]) => `<button class="chip${annFilter === k ? ' on' : ''}" data-filter="${k}">${v} <b>${counts[k]}</b></button>`).join('')}
+        </div>
+        ${list.length ? '' : `<div class="empty small">${all.length ? '没有符合条件的批注' : '选中 PDF 里的文字，就可以高亮、写评论或者提问题。<br><br>电脑上还可以用快捷键：<kbd>1</kbd>-<kbd>4</kbd> 高亮，<kbd>C</kbd> 评论，<kbd>Q</kbd> 问题，<kbd>W</kbd> 生词。'}</div>`}
+        <div class="annlist">${list.map(a => `
+          <div class="annitem${a.type === 'question' && a.resolved ? ' resolved' : ''}" data-ann="${a.id}" style="--c:${colorOf(a)}">
+            <div class="annmeta"><span class="tag" style="--c:${colorOf(a)}">${a.type === 'highlight' ? '■' : ANN_TYPES[a.type].icon} ${esc(labelOf(a))}</span>${a.type === 'question' ? `<span class="qstate">${a.resolved ? '✓ 已解决' : '未解决'}</span>` : ''}<span class="muted">p.${a.page}</span></div>
+            ${a.type === 'word' ? `<div class="annword"><b>${esc(a.text)}</b> <span>${esc(a.note) || '<i class="muted">（还没写翻译）</i>'}</span></div>` : `<div class="annquote">${esc(a.text)}</div>
+            ${a.note ? `<div class="annnote">${esc(a.note)}</div>` : ''}`}
+            ${a.answer ? `<div class="annanswer"><b>答：</b>${esc(a.answer)}</div>` : ''}
+          </div>`).join('')}</div>`;
+    } else if (sideTab === 'notes') {
+      sideBody.innerHTML = `<div class="notes">${NOTE_FIELDS.map(([k, label]) => `
+        <label>${label}<textarea data-note="${k}" rows="${k === 'vocab' ? 3 : 4}">${esc(p.notes?.[k] || '')}</textarea></label>`).join('')}
+        <div class="muted small">自动保存</div></div>`;
+      sideBody.querySelectorAll('textarea').forEach(autoGrow);
+    } else {
+      const tags = allTags(), projects = allProjects();
+      sideBody.innerHTML = `
+        <div class="form">
+          <label>标题<textarea data-f="title" rows="2">${esc(p.title)}</textarea></label>
+          <label>作者<input data-f="authors" value="${esc(p.authors)}"></label>
+          <div class="row2"><label>年份<input data-f="year" inputmode="numeric" value="${esc(p.year || '')}"></label><label>会议/期刊<input data-f="venue" value="${esc(p.venue)}" placeholder="CVPR / SIGCOMM…"></label></div>
+          <label>类型 / 方向标签 <span class="muted">（用逗号分隔）</span><input data-f="tags" list="dl-tags" value="${esc(p.tags.join(', '))}" placeholder="CV, 目标检测, Transformer"></label>
+          <label>所属项目 <span class="muted">（用逗号分隔）</span><input data-f="projects" list="dl-projects" value="${esc(p.projects.join(', '))}" placeholder="毕业论文, 组会"></label>
+          <datalist id="dl-tags">${tags.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
+          <datalist id="dl-projects">${projects.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
+          ${p.abstract ? `<details class="absbox"><summary>摘要</summary><p>${esc(p.abstract)}</p></details>` : ''}
+          ${p.url || p.doi ? `<div class="kv"><span>原文</span><b>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">打开原网页 ↗</a>` : ''}${p.doi ? `<br><span class="muted small">DOI ${esc(p.doi)}</span>` : ''}</b></div>` : ''}
+          <label>评分</label><div class="stars">${[1, 2, 3, 4, 5].map(i => `<button data-star="${i}" class="${i <= p.rating ? 'on' : ''}">★</button>`).join('')}</div>
+          <div class="kv"><span>阅读进度</span><b>${progressOf(p)}%（读到第 ${p.maxPage || 0} / ${p.numPages} 页）</b></div>
+          <div class="kv"><span>累计阅读</span><b>${fmtMin(p.readSeconds)}</b></div>
+          <div class="kv"><span>文件</span><code class="path">${esc(p.path)}</code></div>
+          <button class="btn danger sm" data-act="remove">从论文库移除（不删除 PDF 文件）</button>
+        </div>`;
+    }
+  }
+  function autoGrow(t) { t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 2}px`; }
+
+  on(root.querySelector('.tabs'), 'click', e => {
+    const b = e.target.closest('button[data-tab]');
+    if (!b) return;
+    sideTab = b.dataset.tab;
+    localStorage.setItem('pr-side-tab', sideTab);
+    renderSide();
+  });
+  const saveNotes = debounce(() => {
+    const notes = {};
+    sideBody.querySelectorAll('[data-note]').forEach(t => { notes[t.dataset.note] = t.value; });
+    api.updatePaper(paperId, { notes });
+  }, 600);
+  const saveInfo = debounce(target => {
+    const f = target.dataset.f;
+    let v = target.value;
+    if (f === 'tags' || f === 'projects') v = [...new Set(v.split(/[,，;；]/).map(s => s.trim()).filter(Boolean))];
+    if (f === 'year') v = v ? Number(v) || null : null;
+    if (f === 'title') { v = v.trim(); el('.rtitle').textContent = v; }
+    api.updatePaper(paperId, { [f]: v });
+  }, 600);
+  on(sideBody, 'input', e => {
+    if (e.target.dataset.note !== undefined) { autoGrow(e.target); saveNotes(); }
+    if (e.target.dataset.f) saveInfo(e.target);
+  });
+  on(sideBody, 'focusout', () => { saveNotes.flush(); });
+  on(sideBody, 'click', async e => {
+    const f = e.target.closest('[data-filter]');
+    if (f) { annFilter = f.dataset.filter; renderSide(); return; }
+    const item = e.target.closest('.annitem');
+    if (item) { jumpToAnn(item.dataset.ann); return; }
+    const star = e.target.closest('[data-star]');
+    if (star) {
+      const v = Number(star.dataset.star);
+      await api.updatePaper(paperId, { rating: store.state.papers[paperId].rating === v ? 0 : v });
+      renderSide();
+      return;
+    }
+    if (e.target.closest('[data-act="remove"]')) {
+      if (!confirm('从论文库移除这篇论文？\n\nPDF 文件不会被删除，但这篇论文的批注和笔记会一起移除。')) return;
+      await api.removePaper(paperId);
+      location.hash = '#/library';
+    }
+  });
+
+  // ------------------------------------------------------------ 顶栏
+  el('.statussel').value = store.state.papers[paperId].status === 'unread' ? 'reading' : store.state.papers[paperId].status;
+  on(el('.statussel'), 'change', e => api.updatePaper(paperId, { status: e.target.value }).then(() => toast(`已标记为「${STATUS[e.target.value]}」`)));
+  on(el('.rbar'), 'click', e => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'zoomin') setZoom(String(Math.min(4, Math.round((scale + 0.15) * 100) / 100)));
+    if (act === 'zoomout') setZoom(String(Math.max(0.4, Math.round((scale - 0.15) * 100) / 100)));
+    if (act === 'fit') setZoom('fit');
+    if (act === 'side') setSide(!sideOpen);
+    if (act === 'trans') setTrans(!showTrans);
+  });
+  on(el('.donebanner'), 'click', async e => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'markdone') { await api.updatePaper(paperId, { status: 'done' }); el('.statussel').value = 'done'; toast('🎉 又读完一篇！'); }
+    if (act) el('.donebanner').classList.add('hidden');
+  });
+
+  // 双指缩放（iPad Safari 的 gesture 事件 / Mac 触控板 ctrl+滚轮）
+  let gestureBase = 1;
+  on(viewer, 'gesturestart', e => { e.preventDefault(); gestureBase = scale; });
+  on(viewer, 'gesturechange', e => { e.preventDefault(); pagesEl.style.transformOrigin = `50% ${viewer.scrollTop + viewer.clientHeight / 2}px`; pagesEl.style.transform = `scale(${e.scale})`; });
+  on(viewer, 'gestureend', e => {
+    e.preventDefault();
+    pagesEl.style.transform = '';
+    setZoom(String(Math.min(4, Math.max(0.4, Math.round(gestureBase * e.scale * 100) / 100))));
+  });
+  let wheelZoom = null, wheelTimer;
+  on(viewer, 'wheel', e => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    wheelZoom = (wheelZoom ?? scale) * Math.exp(-e.deltaY / 200);
+    wheelZoom = Math.min(4, Math.max(0.4, wheelZoom));
+    pagesEl.style.transformOrigin = `50% ${viewer.scrollTop + viewer.clientHeight / 2}px`;
+    pagesEl.style.transform = `scale(${wheelZoom / scale})`;
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => { pagesEl.style.transform = ''; setZoom(String(Math.round(wheelZoom * 100) / 100)); wheelZoom = null; }, 180);
+  }, { passive: false });
+
+  let lastW = viewer.clientWidth;
+  on(window, 'resize', debounce(() => {
+    if (viewer.clientWidth !== lastW) { lastW = viewer.clientWidth; if (zoomMode === 'fit') layout(fitScale()); }
+    hidePop();
+  }, 200));
+
+  // ------------------------------------------------------------ 数据变化时刷新
+  const listener = () => {
+    drawAnns();
+    if (!sideBody.contains(document.activeElement) || sideTab === 'anns') renderSide();
+    if (popAnn && store.state.annotations[popAnn]) pagesEl.querySelectorAll(`[data-ann="${popAnn}"]`).forEach(n => n.classList.add('active'));
+  };
+  store.listeners.add(listener);
+  cleanups.push(() => store.listeners.delete(listener));
+
+  // ------------------------------------------------------------ 启动
+  let showTrans = localStorage.getItem('pr-trans') !== 'off';
+  function setTrans(v) {
+    showTrans = v;
+    localStorage.setItem('pr-trans', v ? 'on' : 'off');
+    readerEl.classList.toggle('hide-trans', !v);
+    el('.transtoggle').classList.toggle('on', v);
+  }
+  setTrans(showTrans);
+  readerEl.classList.toggle('side-open', sideOpen);
+  layout(zoomMode === 'fit' ? fitScale() : Number(zoomMode), { num: 1, frac: 0 });
+  drawAnns();
+  renderSide();
+  if (annId && store.state.annotations[annId]) setTimeout(() => jumpToAnn(annId), 100);
+  else if (paper.lastPage > 1) jumpToPage(paper.lastPage);
+
+  return () => {
+    hidePop();
+    cleanups.forEach(f => f());
+    doc.destroy();
+  };
+}

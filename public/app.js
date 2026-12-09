@@ -1,0 +1,567 @@
+// 页面路由：总览 / 论文库 / 批注汇总 / 设置 / 阅读器
+import { api, store, $, esc, STATUS, annsOf, progressOf, fmtMin, toast, today, allTags, allProjects, debounce } from './api.js';
+import { openReader, colorOf, labelOf, ANN_TYPES } from './reader.js';
+
+const main = $('#main');
+let cleanup = null;
+let routeToken = 0;
+
+// 统计图配色（已验证的分类色前三位，见 dataviz 色板）
+const STATUS_COLORS = { done: '#257de0', reading: '#f47230', unread: '#00b894' };
+const HEAT = ['#eef1f5', '#b6d5f8', '#84b9f3', '#519ced', '#2370cd', '#0f4a96'];
+
+function route() {
+  const hash = location.hash || '#/';
+  const [pathPart, query = ''] = hash.slice(1).split('?');
+  const params = new URLSearchParams(query);
+  const seg = pathPart.split('/').filter(Boolean);
+  const token = ++routeToken;
+  cleanup?.();
+  cleanup = null;
+  document.body.classList.toggle('in-reader', seg[0] === 'read');
+  document.querySelectorAll('.nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === `#/${seg[0] || ''}`));
+  main.scrollTop = 0;
+  if (seg[0] === 'read' && seg[1]) {
+    main.innerHTML = '';
+    openReader(main, seg[1], { annId: params.get('ann') }).then(fn => { if (token === routeToken) cleanup = fn; else fn(); });
+    return;
+  }
+  const views = { '': viewDashboard, library: viewLibrary, notes: viewNotes, settings: viewSettings };
+  (views[seg[0] || ''] || viewDashboard)(params);
+}
+
+// ================================================================ 总览
+function streakDays() {
+  const act = store.state.activity;
+  const active = d => (act[today(d)]?.seconds || 0) >= 60 || (act[today(d)]?.annotations || 0) > 0;
+  const d = new Date();
+  if (!active(d)) d.setDate(d.getDate() - 1); // 今天还没读也不算断
+  let n = 0;
+  while (active(d)) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+
+function viewDashboard() {
+  const papers = Object.values(store.state.papers);
+  const anns = Object.values(store.state.annotations);
+  const cnt = { unread: 0, reading: 0, done: 0 };
+  papers.forEach(p => cnt[p.status]++);
+  const act = store.state.activity;
+  const weekStart = new Date(); weekStart.setHours(0, 0, 0, 0); weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+  let weekSec = 0;
+  for (let d = new Date(weekStart); d <= new Date(); d.setDate(d.getDate() + 1)) weekSec += act[today(d)]?.seconds || 0;
+  const weekDone = papers.filter(p => p.finishedAt && new Date(p.finishedAt) >= weekStart).length;
+  const openQ = anns.filter(a => a.type === 'question' && !a.resolved);
+  const reading = papers.filter(p => p.status === 'reading').sort((a, b) => (b.openedAt || '').localeCompare(a.openedAt || ''));
+
+  main.innerHTML = `
+  <div class="page-wrap">
+    <h1>总览 <span class="muted h1sub">${new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })}</span></h1>
+    ${papers.length ? '' : `<div class="callout">论文库还是空的。去 <a href="#/library">论文库</a> 扫描文件夹或者上传 PDF 吧（默认扫描 <code>~/Papers</code>，可以在 <a href="#/settings">设置</a> 里改）。</div>`}
+    <div class="tiles">
+      ${tile('今天阅读', fmtMin(act[today()]?.seconds), `${act[today()]?.papers?.length || 0} 篇论文`)}
+      ${tile('连续阅读', `${streakDays()} 天`, '每天读 1 分钟以上或写一条批注就算')}
+      ${tile('本周', fmtMin(weekSec), `读完 ${weekDone} 篇`)}
+      ${tile('论文总数', papers.length, `<span class="sw" style="--c:${STATUS_COLORS.done}"></span>已读 ${cnt.done} · <span class="sw" style="--c:${STATUS_COLORS.reading}"></span>在读 ${cnt.reading} · <span class="sw" style="--c:${STATUS_COLORS.unread}"></span>待读 ${cnt.unread}`)}
+      ${tile('批注', anns.length, `<a href="#/notes?type=question">${openQ.length} 个问题没解决</a>`)}
+    </div>
+
+    <section class="card">
+      <div class="cardhead"><h2>阅读热力图</h2><span class="muted">最近 26 周，每天的阅读时长</span></div>
+      ${heatmap()}
+    </section>
+
+    <div class="grid2">
+      <section class="card">
+        <div class="cardhead"><h2>按类型</h2>${legend()}</div>
+        ${stackBars(papers, 'tags', '还没有给论文打类型标签。在阅读页的「信息」里，或者在论文库里批量添加。')}
+      </section>
+      <section class="card">
+        <div class="cardhead"><h2>按项目</h2>${legend()}</div>
+        ${stackBars(papers, 'projects', '还没有把论文归到项目里。')}
+      </section>
+    </div>
+
+    <div class="grid2">
+      <section class="card">
+        <div class="cardhead"><h2>继续读</h2><a href="#/library?status=reading" class="muted">全部在读 →</a></div>
+        ${reading.length ? reading.slice(0, 6).map(paperMini).join('') : `<div class="empty small">没有在读的论文。${cnt.unread ? `<a href="#/library?status=unread">从 ${cnt.unread} 篇待读里挑一篇</a>` : ''}</div>`}
+      </section>
+      <section class="card">
+        <div class="cardhead"><h2>待解决的问题</h2><a href="#/notes?type=question" class="muted">全部 →</a></div>
+        ${openQ.length ? openQ.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 6).map(a => `
+          <a class="qmini" href="#/read/${a.paperId}?ann=${a.id}">
+            <div class="qtext">❓ ${esc(a.note || a.text)}</div>
+            <div class="muted small">${esc(store.state.papers[a.paperId]?.title || '')} · p.${a.page}</div>
+          </a>`).join('') : '<div class="empty small">没有未解决的问题 👍</div>'}
+      </section>
+    </div>
+  </div>`;
+  bindTooltips(main);
+}
+
+const tile = (label, value, sub) => `<div class="tile"><div class="tlabel">${label}</div><div class="tvalue">${value}</div><div class="tsub">${sub}</div></div>`;
+const legend = () => `<div class="legend">${['done', 'reading', 'unread'].map(k => `<span><i style="--c:${STATUS_COLORS[k]}"></i>${STATUS[k]}</span>`).join('')}</div>`;
+
+function stackBars(papers, field, emptyMsg) {
+  const keysOf = p => p[field];
+  const groups = {};
+  for (const p of papers) {
+    const keys = keysOf(p).length ? keysOf(p) : ['(未分类)'];
+    for (const k of keys) { (groups[k] ||= { done: 0, reading: 0, unread: 0, total: 0 }); groups[k][p.status]++; groups[k].total++; }
+  }
+  const rows = Object.entries(groups).sort((a, b) => (a[0] === '(未分类)') - (b[0] === '(未分类)') || b[1].total - a[1].total);
+  if (!rows.length || (rows.length === 1 && rows[0][0] === '(未分类)')) return `<div class="empty small">${emptyMsg}</div>`;
+  const max = Math.max(...rows.map(r => r[1].total));
+  return `<div class="bars">${rows.slice(0, 12).map(([k, g]) => `
+    <a class="barrow" href="#/library?${new URLSearchParams({ [field === 'tags' ? 'tag' : 'project']: k === '(未分类)' ? '__none' : k })}">
+      <span class="barlabel" title="${esc(k)}">${esc(k)}</span>
+      <span class="bartrack"><span class="barfill" style="width:${(g.total / max) * 100}%">
+        ${['done', 'reading', 'unread'].filter(s => g[s]).map(s => `<span class="seg" style="flex:${g[s]};--c:${STATUS_COLORS[s]}" data-tip="${esc(k)} · ${STATUS[s]} ${g[s]} 篇"></span>`).join('')}
+      </span></span>
+      <span class="barval">${g.done}/${g.total}</span>
+    </a>`).join('')}</div>`;
+}
+
+function heatmap() {
+  const act = store.state.activity;
+  const end = new Date(); end.setHours(0, 0, 0, 0);
+  const start = new Date(end); start.setDate(start.getDate() - (25 * 7 + ((end.getDay() + 6) % 7)));
+  const level = s => { const m = (s || 0) / 60; return m < 1 ? 0 : m < 15 ? 1 : m < 30 ? 2 : m < 60 ? 3 : m < 120 ? 4 : 5; };
+  const cols = [];
+  let monthLabels = '';
+  for (let w = 0; w < 26; w++) {
+    let col = '';
+    for (let d = 0; d < 7; d++) {
+      const day = new Date(start); day.setDate(start.getDate() + w * 7 + d);
+      if (day > end) { col += '<span class="hcell empty"></span>'; continue; }
+      const a = act[today(day)];
+      if (d === 0 && day.getDate() <= 7) monthLabels += `<span style="grid-column:${w + 1}">${day.getMonth() + 1}月</span>`;
+      col += `<span class="hcell" style="--c:${HEAT[level(a?.seconds)]}" data-tip="${day.getMonth() + 1}月${day.getDate()}日 · ${fmtMin(a?.seconds)}${a?.papers?.length ? ` · ${a.papers.length} 篇` : ''}${a?.annotations ? ` · ${a.annotations} 条批注` : ''}"></span>`;
+    }
+    cols.push(`<div class="hcol">${col}</div>`);
+  }
+  return `<div class="heat"><div class="hdays"><span>一</span><span></span><span>三</span><span></span><span>五</span><span></span><span>日</span></div>
+    <div><div class="hmonths">${monthLabels}</div><div class="hgrid">${cols.join('')}</div></div></div>
+    <div class="hlegend muted small">少 ${HEAT.map(c => `<span class="hcell" style="--c:${c}"></span>`).join('')} 多 <span class="hl-note">（0 / &lt;15 / &lt;30 / &lt;60 / &lt;120 / 120+ 分钟）</span></div>`;
+}
+
+function paperMini(p) {
+  return `<a class="pmini" href="#/read/${p.id}">
+    <div class="ptitle">${esc(p.title)}</div>
+    <div class="pmeta muted small">${[p.venue, p.year].filter(Boolean).join(' ')} ${p.tags.map(t => `<span class="tagchip">${esc(t)}</span>`).join('')}</div>
+    <div class="progress"><span style="width:${progressOf(p)}%"></span></div><div class="muted small">${progressOf(p)}% · 第 ${p.lastPage || 1}/${p.numPages} 页</div>
+  </a>`;
+}
+
+let tipEl;
+function bindTooltips(root) {
+  tipEl ||= Object.assign(document.createElement('div'), { className: 'tip' });
+  document.body.appendChild(tipEl);
+  root.addEventListener('pointerover', e => {
+    const t = e.target.closest('[data-tip]');
+    if (!t) { tipEl.style.display = 'none'; return; }
+    tipEl.textContent = t.dataset.tip;
+    tipEl.style.display = 'block';
+    const b = t.getBoundingClientRect();
+    tipEl.style.left = `${Math.min(window.innerWidth - tipEl.offsetWidth - 8, Math.max(8, b.left + b.width / 2 - tipEl.offsetWidth / 2))}px`;
+    tipEl.style.top = `${b.top - tipEl.offsetHeight - 8}px`;
+  });
+  root.addEventListener('pointerleave', () => { tipEl.style.display = 'none'; });
+}
+
+// ================================================================ 论文库
+const libState = { q: '', status: 'all', tag: '', project: '', sort: 'recent', selected: new Set() };
+
+function viewLibrary(params) {
+  if (params.has('status')) libState.status = params.get('status');
+  if (params.has('tag')) { libState.tag = params.get('tag'); libState.project = ''; }
+  if (params.has('project')) { libState.project = params.get('project'); libState.tag = ''; }
+  main.innerHTML = `
+  <div class="page-wrap">
+    <h1>论文库</h1>
+    <section class="card onlinebox">
+      <form class="onlineform">
+        <input class="onlineq" type="search" enterkeyhint="search" placeholder="🔍 在线找论文：输入标题、arXiv 编号、DOI 或论文链接" autocomplete="off">
+        <button class="btn primary">搜索</button>
+      </form>
+      <div class="onlineres"></div>
+    </section>
+    <div class="libactions">
+      <button class="btn primary" data-act="upload">⬆︎ 上传 PDF</button>
+      <button class="btn" data-act="scan">↻ 扫描文件夹</button>
+      ${store.state.isLocal ? '<button class="btn" data-act="addpath">＋ 添加本机文件</button>' : ''}
+      <input type="file" accept="application/pdf,.pdf" multiple hidden class="fileinput">
+      <span class="muted small droptip">也可以把 PDF 直接拖到这个页面</span>
+    </div>
+    <div class="libfilters">
+      <input class="search" type="search" placeholder="搜索标题、作者、笔记、批注…" value="${esc(libState.q)}">
+      <div class="seg-ctl">${[['all', '全部'], ['unread', '待读'], ['reading', '在读'], ['done', '已读']].map(([k, v]) => `<button data-status="${k}" class="${libState.status === k ? 'on' : ''}">${v}</button>`).join('')}</div>
+      <select class="tagsel"><option value="">所有类型</option>${allTags().map(t => `<option ${t === libState.tag ? 'selected' : ''}>${esc(t)}</option>`).join('')}<option value="__none" ${libState.tag === '__none' ? 'selected' : ''}>(未分类)</option></select>
+      <select class="projsel"><option value="">所有项目</option>${allProjects().map(t => `<option ${t === libState.project ? 'selected' : ''}>${esc(t)}</option>`).join('')}<option value="__none" ${libState.project === '__none' ? 'selected' : ''}>(没有项目)</option></select>
+      <select class="sortsel">${[['recent', '最近添加'], ['opened', '最近阅读'], ['title', '标题'], ['rating', '评分'], ['progress', '进度']].map(([k, v]) => `<option value="${k}" ${libState.sort === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+    </div>
+    <div class="bulkbar hidden"></div>
+    <div class="paperlist"></div>
+  </div>`;
+
+  const view = $('.page-wrap', main);
+  const list = $('.paperlist', view);
+  const bulk = $('.bulkbar', view);
+
+  function filtered() {
+    const q = libState.q.trim().toLowerCase();
+    let ps = Object.values(store.state.papers);
+    if (libState.status !== 'all') ps = ps.filter(p => p.status === libState.status);
+    if (libState.tag) ps = ps.filter(p => (libState.tag === '__none' ? !p.tags.length : p.tags.includes(libState.tag)));
+    if (libState.project) ps = ps.filter(p => (libState.project === '__none' ? !p.projects.length : p.projects.includes(libState.project)));
+    if (q) {
+      const annText = {};
+      for (const a of Object.values(store.state.annotations)) annText[a.paperId] = (annText[a.paperId] || '') + ' ' + a.text + ' ' + a.note + ' ' + a.answer;
+      ps = ps.filter(p => [p.title, p.authors, p.venue, p.fileName, p.tags.join(' '), p.projects.join(' '), Object.values(p.notes || {}).join(' '), annText[p.id] || ''].join(' ').toLowerCase().includes(q));
+    }
+    const s = libState.sort;
+    ps.sort((a, b) => s === 'title' ? a.title.localeCompare(b.title) : s === 'rating' ? b.rating - a.rating : s === 'progress' ? progressOf(b) - progressOf(a) : s === 'opened' ? (b.openedAt || '').localeCompare(a.openedAt || '') : b.addedAt.localeCompare(a.addedAt));
+    return ps;
+  }
+
+  function renderList() {
+    const ps = filtered();
+    for (const id of [...libState.selected]) if (!store.state.papers[id]) libState.selected.delete(id);
+    list.innerHTML = ps.length ? `
+      <div class="listhead"><label><input type="checkbox" class="selall" ${ps.length && ps.every(p => libState.selected.has(p.id)) ? 'checked' : ''}> ${ps.length} 篇</label></div>
+      ${ps.map(p => {
+        const a = annsOf(p.id);
+        const c = { highlight: 0, comment: 0, question: 0, open: 0 };
+        a.forEach(x => { c[x.type]++; if (x.type === 'question' && !x.resolved) c.open++; });
+        return `
+        <div class="prow${p.missing ? ' missing' : ''}" data-id="${p.id}">
+          <input type="checkbox" class="sel" ${libState.selected.has(p.id) ? 'checked' : ''}>
+          <a class="pmain" href="#/read/${p.id}">
+            <div class="ptitle">${esc(p.title)} ${p.missing ? '<span class="warn">⚠ 文件找不到</span>' : ''}</div>
+            <div class="pmeta muted small">${esc([p.authors && p.authors.slice(0, 80), p.venue, p.year].filter(Boolean).join(' · ') || p.fileName)}</div>
+            <div class="pchips">${p.tags.map(t => `<span class="tagchip">${esc(t)}</span>`).join('')}${p.projects.map(t => `<span class="projchip">📁 ${esc(t)}</span>`).join('')}${p.rating ? `<span class="stars-s">${'★'.repeat(p.rating)}</span>` : ''}</div>
+          </a>
+          <div class="pside">
+            <span class="status s-${p.status}"><i style="--c:${STATUS_COLORS[p.status]}"></i>${STATUS[p.status]}</span>
+            <div class="progress" title="读到第 ${p.maxPage || 0}/${p.numPages} 页"><span style="width:${progressOf(p)}%"></span></div>
+            <div class="anncount small muted">${c.highlight ? `<span>■ ${c.highlight}</span>` : ''}${c.comment ? `<span>💬 ${c.comment}</span>` : ''}${c.question ? `<span class="${c.open ? 'qopen' : ''}">❓ ${c.open ? `${c.open}/` : ''}${c.question}</span>` : ''}</div>
+          </div>
+        </div>`;
+      }).join('')}` : `<div class="empty">${Object.keys(store.state.papers).length ? '没有符合条件的论文' : `还没有论文。<br>把 PDF 放进 <code>${esc(store.state.config.folders.join('、'))}</code> 后点「扫描文件夹」，或者直接上传。`}</div>`;
+    renderBulk();
+  }
+
+  function renderBulk() {
+    const n = libState.selected.size;
+    bulk.classList.toggle('hidden', !n);
+    if (!n) return;
+    bulk.innerHTML = `<b>已选 ${n} 篇</b>
+      <input class="bulktag" list="bl-tags" placeholder="添加类型标签"><datalist id="bl-tags">${allTags().map(t => `<option value="${esc(t)}">`).join('')}</datalist>
+      <input class="bulkproj" list="bl-projs" placeholder="加入项目"><datalist id="bl-projs">${allProjects().map(t => `<option value="${esc(t)}">`).join('')}</datalist>
+      <button class="btn sm primary" data-act="bulkapply">添加</button>
+      <select class="bulkstatus"><option value="">设置状态…</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+      ${libState.tag && libState.tag !== '__none' ? `<button class="btn sm" data-act="untag">移除标签「${esc(libState.tag)}」</button>` : ''}
+      ${libState.project && libState.project !== '__none' ? `<button class="btn sm" data-act="unproj">移出项目「${esc(libState.project)}」</button>` : ''}
+      <button class="btn sm ghost" data-act="clearsel">取消选择</button>`;
+  }
+
+  // ---------- 在线找论文
+  let onlineResults = [];
+  const resBox = $('.onlineres', view);
+  function renderOnline(r) {
+    onlineResults = r.results;
+    if (!r.results.length) {
+      resBox.innerHTML = `<div class="empty small">${r.errors?.length ? esc(r.errors.join('；')) : '没有找到。可以换个写法，或者直接粘贴论文的 arXiv / DOI / 链接。'}</div>`;
+      return;
+    }
+    resBox.innerHTML = `<div class="ohead muted small">找到 ${r.results.length} 篇${r.kind === 'title' ? '（按标题相似度排序）' : ''}</div>` + r.results.map((x, i) => `
+      <div class="ores">
+        <div class="omain">
+          <div class="ptitle">${esc(x.title)}</div>
+          <div class="pmeta muted small">${esc([x.authors && (x.authors.length > 90 ? x.authors.slice(0, 90) + '…' : x.authors), x.venue, x.year].filter(Boolean).join(' · '))}</div>
+          ${x.abstract ? `<details><summary class="small">摘要</summary><p class="abs">${esc(x.abstract)}</p></details>` : ''}
+        </div>
+        <div class="obtns">
+          ${x.existingId ? `<a class="btn" href="#/read/${x.existingId}">已在库里 · 打开</a>`
+            : x.pdfUrl ? `<button class="btn primary" data-import="${i}">下载并阅读</button><span class="muted small">${x.arxivId ? 'arXiv 免费版' : '免费 PDF'}</span>`
+            : `<span class="muted small nopdf">没有免费 PDF<br>可以在原网页下载后拖进来</span>`}
+          ${x.landingUrl ? `<a class="btn ghost sm" href="${esc(x.landingUrl)}" target="_blank" rel="noopener noreferrer">原网页 ↗</a>` : ''}
+        </div>
+      </div>`).join('');
+  }
+  $('.onlineform', view).addEventListener('submit', async e => {
+    e.preventDefault();
+    const q = $('.onlineq', view).value.trim();
+    if (!q) return;
+    const btn = e.target.querySelector('button');
+    btn.disabled = true; btn.textContent = '搜索中…';
+    resBox.innerHTML = '<div class="empty small">正在搜索 arXiv 和论文数据库…</div>';
+    try { renderOnline(await api.onlineSearch(q)); }
+    catch (err) { resBox.innerHTML = `<div class="empty small">搜索失败：${esc(err.message)}（需要联网）</div>`; }
+    btn.disabled = false; btn.textContent = '搜索';
+  });
+  async function importOnline(i, btn) {
+    const x = onlineResults[i];
+    btn.disabled = true; btn.textContent = '下载中…';
+    try {
+      const project = libState.project && libState.project !== '__none' ? libState.project : '';
+      const r = await api.onlineImport(x, project);
+      toast(r.existed || !r.added ? '这篇已经在库里了' : '已加入论文库');
+      location.hash = `#/read/${r.id}`;
+    } catch (err) {
+      btn.disabled = false; btn.textContent = '下载并阅读';
+      toast(err.message, 5000);
+      if (x.landingUrl) btn.insertAdjacentHTML('afterend', `<span class="muted small nopdf">下载失败：可以<a href="${esc(x.landingUrl)}" target="_blank" rel="noopener noreferrer">打开原网页</a>手动下载后拖进来</span>`);
+    }
+  }
+
+  async function uploadFiles(files) {
+    const pdfs = [...files].filter(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
+    if (!pdfs.length) return toast('只支持 PDF 文件');
+    const project = libState.project && libState.project !== '__none' ? libState.project : '';
+    let added = 0;
+    for (const f of pdfs) {
+      toast(`正在上传 ${f.name}…`, 1500);
+      try { const r = await api.upload(f, project); if (r.added) added++; } catch (e) { toast(`${f.name}：${e.message}`); }
+    }
+    toast(`上传完成：新增 ${added} 篇${pdfs.length - added ? `，${pdfs.length - added} 篇已在库里` : ''}`);
+    renderList();
+  }
+
+  view.addEventListener('click', async e => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    const imp = e.target.closest('[data-import]');
+    if (imp) return importOnline(Number(imp.dataset.import), imp);
+    if (act === 'scan') {
+      const b = e.target.closest('button'); b.disabled = true; b.textContent = '扫描中…';
+      try { const r = await api.scan(); toast(`扫描完成：共 ${r.total} 篇，新增 ${r.added} 篇`); } catch (err) { toast(err.message); }
+      b.disabled = false; b.textContent = '↻ 扫描文件夹'; renderList();
+    }
+    if (act === 'upload') $('.fileinput', view).click();
+    if (act === 'addpath') {
+      const p = prompt('输入 PDF 在这台电脑上的完整路径（Mac：在 Finder 里选中文件按 ⌥⌘C 复制路径；Windows：按住 Shift 右键 →「复制为路径」）：');
+      if (!p) return;
+      try { const r = await api.addFile(p); toast(r.added ? '已添加' : '这篇已经在库里了'); renderList(); } catch (err) { toast(err.message); }
+    }
+    if (act === 'bulkapply') {
+      const tag = $('.bulktag', view).value.trim(), proj = $('.bulkproj', view).value.trim();
+      if (!tag && !proj) return toast('先填写标签或项目名');
+      await api.bulk({ ids: [...libState.selected], addTags: tag ? [tag] : [], addProjects: proj ? [proj] : [] });
+      toast('已添加'); viewLibrary(new URLSearchParams());
+    }
+    if (act === 'untag') { await api.bulk({ ids: [...libState.selected], removeTags: [libState.tag] }); renderList(); }
+    if (act === 'unproj') { await api.bulk({ ids: [...libState.selected], removeProjects: [libState.project] }); renderList(); }
+    if (act === 'clearsel') { libState.selected.clear(); renderList(); }
+    const st = e.target.closest('[data-status]');
+    if (st) { libState.status = st.dataset.status; view.querySelectorAll('[data-status]').forEach(b => b.classList.toggle('on', b === st)); renderList(); }
+  });
+  view.addEventListener('change', async e => {
+    const t = e.target;
+    if (t.matches('.fileinput')) { await uploadFiles(t.files); t.value = ''; }
+    if (t.matches('.sel')) { const id = t.closest('.prow').dataset.id; t.checked ? libState.selected.add(id) : libState.selected.delete(id); renderList(); }
+    if (t.matches('.selall')) { filtered().forEach(p => (t.checked ? libState.selected.add(p.id) : libState.selected.delete(p.id))); renderList(); }
+    if (t.matches('.tagsel')) { libState.tag = t.value; renderList(); }
+    if (t.matches('.projsel')) { libState.project = t.value; renderList(); }
+    if (t.matches('.sortsel')) { libState.sort = t.value; renderList(); }
+    if (t.matches('.bulkstatus') && t.value) { await api.bulk({ ids: [...libState.selected], status: t.value }); toast(`已设为「${STATUS[t.value]}」`); renderList(); }
+  });
+  $('.search', view).addEventListener('input', debounce(e => { libState.q = e.target.value; renderList(); }, 200));
+
+  view.addEventListener('dragover', e => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); view.classList.add('dragging'); } });
+  view.addEventListener('dragleave', e => { if (!view.contains(e.relatedTarget)) view.classList.remove('dragging'); });
+  view.addEventListener('drop', e => { e.preventDefault(); view.classList.remove('dragging'); if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files); });
+
+  renderList();
+}
+
+// ================================================================ 批注汇总
+function viewNotes(params) {
+  const type = params.get('type') || 'question';
+  if (type === 'word') return viewVocab();
+  const filter = params.get('f') || (type === 'question' ? 'open' : 'all');
+  const anns = Object.values(store.state.annotations)
+    .filter(a => a.type === type && store.state.papers[a.paperId])
+    .filter(a => type !== 'question' || filter === 'all' || (filter === 'open' ? !a.resolved : a.resolved));
+  const byPaper = {};
+  anns.forEach(a => (byPaper[a.paperId] ||= []).push(a));
+  const total = t => Object.values(store.state.annotations).filter(a => a.type === t).length;
+  const hlList = store.state.config.highlightColors;
+  main.innerHTML = `
+  <div class="page-wrap">
+    <h1>批注汇总</h1>
+    <div class="libfilters">
+      <div class="seg-ctl">
+        <a href="#/notes?type=question" class="${type === 'question' ? 'on' : ''}">❓ 问题 ${total('question')}</a>
+        <a href="#/notes?type=comment" class="${type === 'comment' ? 'on' : ''}">💬 评论 ${total('comment')}</a>
+        <a href="#/notes?type=highlight" class="${type === 'highlight' ? 'on' : ''}">■ 高亮 ${total('highlight')}</a>
+        <a href="#/notes?type=word">译 生词本 ${vocabEntries().length}</a>
+      </div>
+      ${type === 'question' ? `<div class="seg-ctl">${[['open', '未解决'], ['done', '已解决'], ['all', '全部']].map(([k, v]) => `<a href="#/notes?type=question&f=${k}" class="${filter === k ? 'on' : ''}">${v}</a>`).join('')}</div>` : ''}
+      ${type === 'highlight' ? `<span class="muted small">${hlList.map(c => `<span class="sw" style="--c:${c.color}"></span>${esc(c.label)}`).join('　')}</span>` : ''}
+    </div>
+    ${anns.length ? '' : `<div class="empty">${type === 'question' && filter === 'open' ? '没有未解决的问题 👍' : '这里还是空的。读论文的时候选中文字就可以添加。'}</div>`}
+    ${Object.entries(byPaper).sort((a, b) => b[1].length - a[1].length).map(([pid, list]) => `
+      <section class="card">
+        <div class="cardhead"><h2><a href="#/read/${pid}">${esc(store.state.papers[pid].title)}</a></h2><span class="muted">${list.length} 条</span></div>
+        ${list.sort((a, b) => a.page - b.page).map(a => `
+          <div class="noteitem" data-ann="${a.id}" style="--c:${colorOf(a)}">
+            <div class="annmeta"><span class="tag" style="--c:${colorOf(a)}">${esc(labelOf(a))}</span><a class="muted small" href="#/read/${pid}?ann=${a.id}">p.${a.page} 去原文 →</a></div>
+            <blockquote style="--c:${colorOf(a)}">${esc(a.text)}</blockquote>
+            ${type === 'highlight' ? (a.note ? `<div class="annnote">${esc(a.note)}</div>` : '') : `<textarea data-k="note" rows="2" placeholder="${type === 'question' ? '问题' : '评论'}">${esc(a.note)}</textarea>`}
+            ${type === 'question' ? `<textarea data-k="answer" rows="2" placeholder="答案…">${esc(a.answer)}</textarea>
+              <label class="resolve"><input type="checkbox" ${a.resolved ? 'checked' : ''}> 已解决</label>` : ''}
+          </div>`).join('')}
+      </section>`).join('')}
+  </div>`;
+  const save = debounce(t => api.updateAnn(t.closest('[data-ann]').dataset.ann, { [t.dataset.k]: t.value }).then(() => toast('已保存', 900)), 700);
+  main.oninput = e => { if (e.target.dataset.k) save(e.target); };
+  main.onchange = async e => {
+    if (e.target.matches('.resolve input')) {
+      await api.updateAnn(e.target.closest('[data-ann]').dataset.ann, { resolved: e.target.checked });
+      toast(e.target.checked ? '✓ 已解决' : '已改回未解决');
+    }
+  };
+  cleanup = () => { main.oninput = main.onchange = null; };
+}
+
+// ================================================================ 生词本
+// 同一个单词（不分大小写）在多篇论文里出现时合并成一条
+function vocabEntries() {
+  const map = new Map();
+  for (const a of Object.values(store.state.annotations)) {
+    if (a.type !== 'word' || !store.state.papers[a.paperId]) continue;
+    const key = a.text.trim().toLowerCase();
+    const e = map.get(key) || { key, word: a.text.trim(), trans: '', anns: [], last: '' };
+    e.anns.push(a);
+    if (a.updatedAt > e.last) { e.last = a.updatedAt; if (a.note.trim()) e.trans = a.note.trim(); }
+    if (!e.trans && a.note.trim()) e.trans = a.note.trim();
+    map.set(key, e);
+  }
+  return [...map.values()];
+}
+
+function viewVocab() {
+  const sort = sessionStorage.getItem('pr-vocab-sort') || 'recent';
+  const list = vocabEntries().sort((a, b) => (sort === 'az' ? a.key.localeCompare(b.key) : b.last.localeCompare(a.last)));
+  const qa = Object.values(store.state.annotations);
+  const total = t => qa.filter(a => a.type === t).length;
+  main.innerHTML = `
+  <div class="page-wrap">
+    <h1>批注汇总</h1>
+    <div class="libfilters">
+      <div class="seg-ctl">
+        <a href="#/notes?type=question">❓ 问题 ${total('question')}</a>
+        <a href="#/notes?type=comment">💬 评论 ${total('comment')}</a>
+        <a href="#/notes?type=highlight">■ 高亮 ${total('highlight')}</a>
+        <a href="#/notes?type=word" class="on">译 生词本 ${list.length}</a>
+      </div>
+      <div class="seg-ctl"><button data-sort="recent" class="${sort === 'recent' ? 'on' : ''}">最近</button><button data-sort="az" class="${sort === 'az' ? 'on' : ''}">A–Z</button></div>
+      <input type="search" class="vsearch" placeholder="搜索单词或翻译" style="flex:1 1 180px">
+      ${list.length ? '<button class="btn sm" data-act="csv">导出 CSV</button>' : ''}
+    </div>
+    ${list.length ? `<section class="card"><table class="vocab">
+      <thead><tr><th>单词</th><th>翻译</th><th>出现在</th><th>英语词汇本</th></tr></thead>
+      <tbody>${list.map(e => `<tr data-key="${esc(e.key)}">
+        <td class="w">${esc(e.word)}</td>
+        <td class="t"><input value="${esc(e.trans)}" placeholder="（还没写翻译）"></td>
+        <td class="src">${e.anns.map(a => `<a href="#/read/${a.paperId}?ann=${a.id}" title="${esc(store.state.papers[a.paperId].title)}">${esc(store.state.papers[a.paperId].title.slice(0, 28))}${store.state.papers[a.paperId].title.length > 28 ? '…' : ''} p.${a.page}</a>`).join('<br>')}</td>
+        <td class="src">${store.vocab[e.key] ? `已收录<br>${esc(store.vocab[e.key].where)}` : e.trans ? '<span style="color:#0b6b60">已加入「论文生词」</span>' : '写好翻译后加入'}</td>
+      </tr>`).join('')}</tbody></table></section>
+      <p class="muted small">在这里改翻译，会同步到所有出现这个单词的地方。英语词汇本里还没有的词，会自动加到词汇本的「论文生词」里（刷新词汇本页面就能看到），读论文时的原句会作为例句。</p>`
+    : '<div class="empty">生词本还是空的。<br>读论文时选中不认识的单词，点「译 生词」（电脑上按 <kbd>W</kbd>），写下翻译，翻译就会直接显示在单词上方。</div>'}
+  </div>`;
+  const byKey = new Map(list.map(e => [e.key, e]));
+  const save = debounce(async (key, val) => {
+    for (const a of byKey.get(key).anns) if (a.note !== val) await api.updateAnn(a.id, { note: val });
+    toast('已保存', 900);
+  }, 600);
+  main.oninput = e => {
+    if (e.target.matches('.t input')) save(e.target.closest('tr').dataset.key, e.target.value.trim());
+    if (e.target.matches('.vsearch')) {
+      const q = e.target.value.trim().toLowerCase();
+      main.querySelectorAll('tbody tr').forEach(tr => { const en = byKey.get(tr.dataset.key); tr.hidden = q && !(en.key.includes(q) || en.trans.toLowerCase().includes(q)); });
+    }
+  };
+  main.onclick = e => {
+    const s = e.target.closest('[data-sort]');
+    if (s) { sessionStorage.setItem('pr-vocab-sort', s.dataset.sort); viewVocab(); }
+    if (e.target.closest('[data-act="csv"]')) {
+      const cell = v => `"${String(v).replace(/"/g, '""')}"`;
+      const rows = [['单词', '翻译', '论文', '页码'], ...list.map(en => [en.word, en.trans, en.anns.map(a => store.state.papers[a.paperId].title).join(' | '), en.anns.map(a => a.page).join(' | ')])];
+      const blob = new Blob(['\ufeff' + rows.map(r => r.map(cell).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `生词本-${today()}.csv` });
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+  };
+  cleanup = () => { main.oninput = main.onclick = null; };
+}
+
+// ================================================================ 设置
+function viewSettings() {
+  const c = store.state.config;
+  main.innerHTML = `
+  <div class="page-wrap narrow">
+    <h1>设置</h1>
+    ${store.state.isLocal ? `
+    <section class="card">
+      <h2>📱 在 iPad / 手机上使用</h2>
+      <p>iPad / 手机和这台电脑连同一个 Wi‑Fi，并且服务开着时，用浏览器打开下面的地址（iPhone/iPad 可以用“隔空投送”发过去）。打开后在 Safari 里点「分享 → 添加到主屏幕」，以后就像 App 一样用。</p>
+      ${store.state.lanUrls.length ? store.state.lanUrls.map(u => `<div class="urlbox"><code>${esc(u)}</code><button class="btn sm" data-copy="${esc(u)}">复制</button></div>`).join('') : '<div class="callout">没检测到局域网地址，请确认 Mac 已经连上 Wi‑Fi。</div>'}
+      <p class="muted small">地址里的 key 是访问密钥，只有拿到它的设备才能打开你的论文库。不要把它发给别人。</p>
+    </section>` : ''}
+    <section class="card">
+      <h2>📂 论文文件夹</h2>
+      <p class="muted">这些文件夹（包括子文件夹）里的 PDF 都会被扫描进论文库。一行一个，可以用 <code>~</code> 表示你的用户目录。</p>
+      <textarea class="cfg-folders" rows="4">${esc(c.folders.join('\n'))}</textarea>
+      <label>上传的 PDF 保存到<input class="cfg-upload" value="${esc(c.uploadDir)}"></label>
+      <button class="btn primary" data-act="savefolders">保存并重新扫描</button>
+    </section>
+    <section class="card">
+      <h2>🖍 高亮颜色的含义</h2>
+      <p class="muted">评论固定用 <span class="sw" style="--c:${ANN_TYPES.comment.color}"></span>蓝色，问题固定用 <span class="sw" style="--c:${ANN_TYPES.question.color}"></span>红色。下面 4 种高亮色可以自己定义含义和颜色。</p>
+      ${c.highlightColors.map((h, i) => `<div class="hlcfg"><input type="color" value="${h.color}" data-i="${i}" data-k="color"><input value="${esc(h.label)}" data-i="${i}" data-k="label"></div>`).join('')}
+      <button class="btn primary" data-act="savecolors">保存</button>
+    </section>
+    <section class="card">
+      <h2>💾 数据与备份</h2>
+      <p class="muted">所有批注、笔记和统计都保存在运行服务的电脑上的 <code>data/db.json</code>，每天自动备份一份到 <code>data/backups/</code>（保留 30 天）。PDF 文件本身不会被修改。</p>
+      <a class="btn" href="/api/export" download>导出完整备份（JSON）</a>
+    </section>
+  </div>`;
+  main.onclick = async e => {
+    const cp = e.target.closest('[data-copy]');
+    if (cp) { await navigator.clipboard?.writeText(cp.dataset.copy).catch(() => {}); toast('已复制'); }
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'savefolders') {
+      await api.config({ folders: $('.cfg-folders', main).value.split('\n'), uploadDir: $('.cfg-upload', main).value });
+      const r = await api.scan();
+      toast(`已保存。扫描完成：共 ${r.total} 篇，新增 ${r.added} 篇`);
+    }
+    if (act === 'savecolors') {
+      const colors = c.highlightColors.map((h, i) => ({ ...h, color: $(`[data-i="${i}"][data-k="color"]`, main).value, label: $(`[data-i="${i}"][data-k="label"]`, main).value.trim() || h.label }));
+      await api.config({ highlightColors: colors });
+      toast('已保存');
+    }
+  };
+  cleanup = () => { main.onclick = null; };
+}
+
+// ================================================================ 启动
+async function start() {
+  try { await Promise.all([api.load(), api.loadVocab()]); }
+  catch (e) { main.innerHTML = `<div class="empty">连不上服务器：${esc(e.message)}<br>请确认电脑上的服务正在运行。</div>`; return; }
+  window.addEventListener('hashchange', route);
+  route();
+  // 回到这个页面时同步一下（比如刚在 iPad 上做了批注）
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible') return;
+    const inReader = document.body.classList.contains('in-reader');
+    const focused = document.activeElement?.matches?.('input, textarea');
+    if (focused) return;
+    await api.load().catch(() => {});
+    if (!inReader) route();
+  });
+}
+start();
