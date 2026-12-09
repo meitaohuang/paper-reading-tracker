@@ -57,7 +57,7 @@ function viewDashboard() {
   main.innerHTML = `
   <div class="page-wrap">
     <h1>总览 <span class="muted h1sub">${new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })}</span></h1>
-    ${papers.length ? '' : `<div class="callout">论文库还是空的。去 <a href="#/library">论文库</a> 扫描文件夹或者上传 PDF 吧（默认扫描 <code>~/Papers</code>，可以在 <a href="#/settings">设置</a> 里改）。</div>`}
+    ${papers.length ? '' : `<div class="callout">论文库还是空的。去 <a href="#/library">论文库</a> 扫描文件夹或者上传 PDF 吧（或者在 <a href="#/settings">设置</a> 里打开论文文件夹，把 PDF 放进去）。</div>`}
     <div class="tiles">
       ${tile('今天阅读', fmtMin(act[today()]?.seconds), `${act[today()]?.papers?.length || 0} 篇论文`)}
       ${tile('连续阅读', `${streakDays()} 天`, '每天读 1 分钟以上或写一条批注就算')}
@@ -517,6 +517,7 @@ function viewSettings() {
       <textarea class="cfg-folders" rows="4">${esc(c.folders.join('\n'))}</textarea>
       <label>上传的 PDF 保存到<input class="cfg-upload" value="${esc(c.uploadDir)}"></label>
       <button class="btn primary" data-act="savefolders">保存并重新扫描</button>
+      ${store.state.isLocal ? '<button class="btn" data-act="reveal">📂 打开论文文件夹</button>' : ''}
     </section>
     <section class="card">
       <h2>🖍 高亮颜色的含义</h2>
@@ -526,9 +527,15 @@ function viewSettings() {
     </section>
     <section class="card">
       <h2>💾 数据与备份</h2>
-      <p class="muted">所有批注、笔记和统计都保存在运行服务的电脑上的 <code>data/db.json</code>，每天自动备份一份到 <code>data/backups/</code>（保留 30 天）。PDF 文件本身不会被修改。</p>
+      <p class="muted">所有批注、笔记和统计都保存在运行服务的电脑上的 <code>${esc(store.state.dataFile || 'data/db.json')}</code>，每天自动备份一份到旁边的 <code>backups/</code> 文件夹（保留 30 天）。PDF 文件本身不会被修改。</p>
       <a class="btn" href="/api/export" download>导出完整备份（JSON）</a>
     </section>
+    ${store.state.packaged && store.state.isLocal ? `
+    <section class="card">
+      <h2>⏻ 退出</h2>
+      <p class="muted">读论文在后台运行，关掉浏览器它也还开着，iPad 随时能连。不用的时候可以在这里退出，下次双击「读论文」图标再打开。</p>
+      <button class="btn" data-act="quit">退出读论文</button>
+    </section>` : ''}
   </div>`;
   main.onclick = async e => {
     const cp = e.target.closest('[data-copy]');
@@ -538,6 +545,11 @@ function viewSettings() {
       await api.config({ folders: $('.cfg-folders', main).value.split('\n'), uploadDir: $('.cfg-upload', main).value });
       const r = await api.scan();
       toast(`已保存。扫描完成：共 ${r.total} 篇，新增 ${r.added} 篇`);
+    }
+    if (act === 'reveal') { const r = await api.reveal().catch(e => toast(e.message)); if (r) toast('已打开：' + r.dir + '。把 PDF 放进去后点「保存并重新扫描」'); }
+    if (act === 'quit' && confirm('退出读论文？iPad 上也会暂时连不上，下次双击图标再打开。')) {
+      await api.quit().catch(() => {});
+      document.body.innerHTML = '<div class="empty" style="margin-top:20vh">读论文已经退出，可以关掉这个页面了。<br>下次双击「读论文」图标就能再打开。</div>';
     }
     if (act === 'savecolors') {
       const colors = c.highlightColors.map((h, i) => ({ ...h, color: $(`[data-i="${i}"][data-k="color"]`, main).value, label: $(`[data-i="${i}"][data-k="label"]`, main).value.trim() || h.label }));

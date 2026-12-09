@@ -4,6 +4,8 @@
 
 A self-hosted paper reading tracker: multi-color PDF highlights, comments, questions and inline vocabulary translations, plus a paper library and reading stats. Use it on your computer and on your iPad over Wi‑Fi — all data stays on your machine. *(The UI is in Chinese; see [English](#english) below.)*
 
+**👉 [下载安装（Mac / Windows，不需要懂电脑）](#安装不需要懂电脑3-分钟)**
+
 ![阅读器](docs/reader.png)
 
 ## 功能
@@ -30,33 +32,89 @@ A self-hosted paper reading tracker: multi-color PDF highlights, comments, quest
 |---|---|
 | ![总览](docs/dashboard.png) | ![论文库](docs/library.png) |
 
-## 安装与运行
+## 安装（不需要懂电脑，3 分钟）
 
-需要 [Node.js](https://nodejs.org) 18 或更新的版本。
+不需要另外安装任何软件，安装包里已经带好了所有需要的东西。
+
+### Mac
+
+**方法一：复制一行字（最简单）**
+
+1. 按 `⌘ + 空格`，输入「终端」，按回车，打开「终端」这个 App。
+2. 把下面这一行复制、粘贴进去，按回车：
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/LinanHuang004/paper-reading-tracker/main/install.sh | bash
+   ```
+
+3. 等它下载完（大约 40 MB），浏览器会自动打开「读论文」。以后双击**桌面上的「读论文」**就能打开。
+
+**方法二：下载安装包**
+
+1. 到 [下载页面](https://github.com/LinanHuang004/paper-reading-tracker/releases/latest) 下载：
+   - M 系列芯片（M1/M2/M3/M4，大部分 2021 年以后买的 Mac）：`PaperReader-mac-arm64.zip`
+   - 更早的 Intel 芯片 Mac：`PaperReader-mac-x64.zip`
+   - 不确定的话：点屏幕左上角  →「关于本机」，看“芯片”那一行。
+2. 双击 zip 解压，把「读论文」拖进「应用程序」文件夹，然后双击打开。
+3. 第一次打开时，Mac 可能会提示“无法验证开发者”。因为这是个人开发的免费软件，没有向苹果付费签名。这时：
+   1. 打开「系统设置 → 隐私与安全性」。
+   2. 往下拉，点「仍要打开」。
+   
+   这一步只需要做一次。用方法一安装不会遇到这个提示。
+
+### Windows
+
+**方法一：复制一行字**
+
+1. 在开始菜单搜索「PowerShell」并打开。
+2. 把下面这一行粘贴进去，按回车：
+
+   ```powershell
+   irm https://raw.githubusercontent.com/LinanHuang004/paper-reading-tracker/main/install.ps1 | iex
+   ```
+
+3. 装好后，桌面上会出现「读论文」图标。
+
+**方法二：下载安装包**
+
+1. 到 [下载页面](https://github.com/LinanHuang004/paper-reading-tracker/releases/latest) 下载 `PaperReader-windows-x64.zip`。
+2. 右键 →「全部解压缩」。
+3. 双击里面的 `PaperReader.bat`。如果出现蓝色的“Windows 已保护你的电脑”，点「更多信息 → 仍要运行」。
+
+### 开始用
+
+- **打开**：双击「读论文」，浏览器会打开它的页面。它在后台运行，关掉浏览器也没关系，再双击一次图标就回来了。不用时可以在「设置」页底部点「退出读论文」。（Windows 上关掉那个最小化的黑色窗口也是退出。）
+- **放论文**：在「设置」里点「📂 打开论文文件夹」，把 PDF 拖进去，再点「保存并重新扫描」。也可以在「论文库」里直接上传、拖入 PDF，或者在线搜索论文。
+- **你的数据**：论文和批注都保存在用户文件夹下的 `PaperReader` 文件夹里。重新安装或更新都不会丢。
+- **更新**：再运行一次上面的安装命令，或者下载新的安装包覆盖旧的。
+
+### 在 iPad / 手机上用
+
+1. 让 iPad 和电脑连同一个 Wi‑Fi，并且电脑上的「读论文」开着。
+2. 在电脑上打开「读论文 → 设置」，最上面有一个 iPad 地址，可以点「复制」，或者用隔空投送发给 iPad。
+3. 在 iPad 上用 Safari 打开这个地址，再点「分享 → 添加到主屏幕」，以后就像 App 一样打开。
+
+另外几点：
+
+- 地址末尾的 `key` 是访问密钥，只需要第一次带上，之后会记住。
+- 第一次运行时，电脑可能会问“是否允许接受传入的网络连接”或“允许 Node.js 访问网络”。选**允许**，iPad 才能连上。
+- 机场、咖啡店这类公共 Wi‑Fi 通常会禁止设备之间互相访问，这时可以用手机热点。
+
+## 进阶：用源码运行 / 部署到服务器
+
+### 用源码运行（开发者）
+
+需要 [Node.js](https://nodejs.org) 18 或更新的版本：
 
 ```bash
 git clone https://github.com/LinanHuang004/paper-reading-tracker.git
 cd paper-reading-tracker
 npm install
-npm start
+npm start          # 打开 http://localhost:8787
 ```
 
-然后在浏览器打开 http://localhost:8787 。
-
-- 第一次启动时，会默认扫描 `~/Papers` 文件夹，可以在「设置」页改成你放论文的文件夹。
-- Mac 上也可以直接双击 `启动读论文.command` 启动。
-
-### 在 iPad / 手机上用
-
-启动时，终端会打印一个形如下面的地址：
-
-```
-其他设备 / other devices: http://192.168.1.23:8787/?key=xxxxxxxx
-```
-
-- 让 iPad 和电脑连同一个 Wi‑Fi，在 iPad 上用 Safari 打开这个地址，再点「分享 → 添加到主屏幕」。电脑上的「设置」页里也能看到并复制这个地址。
-- 地址末尾的 `key` 是访问密钥，只需要第一次带上，之后会记住。
-- 机场、咖啡店这类公共 Wi‑Fi 通常会禁止设备之间互相访问，这时可以用手机热点。
+- 用源码运行时，数据保存在项目的 `data/` 文件夹，默认扫描 `~/Papers`，这些都可以在配置里改。
+- 打包一键安装版：在 Mac 上运行 `scripts/build-release.sh`，生成的安装包在 `dist/`。
 
 ### 用 Docker 部署（NAS / 服务器）
 
@@ -87,7 +145,7 @@ Docker 镜像默认开启 `REQUIRE_KEY=1`，所有访问都需要密钥。
 |---|---|---|
 | `PORT` | `8787` | 端口 |
 | `HOST` | `0.0.0.0` | 改成 `127.0.0.1` 就只允许本机访问 |
-| `DATA_DIR` | `./data` | 批注、笔记、统计保存的位置，每天自动备份到 `backups/` |
+| `DATA_DIR` | `./data`（安装版：`~/PaperReader/data`） | 批注、笔记、统计保存的位置，每天自动备份到 `backups/` |
 | `PAPERS_DIR` | `~/Papers` | 第一次启动时默认扫描和保存 PDF 的文件夹 |
 | `ACCESS_KEY` | 自动生成 | 其他设备的访问密钥 |
 | `REQUIRE_KEY` | `0` | 设为 `1` 后，本机访问也需要密钥（部署到服务器时用） |
@@ -132,10 +190,15 @@ Docker 镜像默认开启 `REQUIRE_KEY=1`，所有访问都需要密钥。
 - **Stats**: reading time, streaks, a heatmap, progress by tag and by project, and a list of open questions.
 - **Multi-device**: run it on your computer and open it from an iPad or phone on the same Wi‑Fi. Access is protected by a key.
 
-```bash
-npm install && npm start        # then open http://localhost:8787
-# or: docker compose up -d       (edit ACCESS_KEY in docker-compose.yml first)
-```
+**Install (no setup needed — Node.js is bundled):**
+
+- **Mac:** run `curl -fsSL https://raw.githubusercontent.com/LinanHuang004/paper-reading-tracker/main/install.sh | bash` in Terminal, or download the zip from [Releases](https://github.com/LinanHuang004/paper-reading-tracker/releases/latest). The app is unsigned, so on first open go to *System Settings → Privacy & Security → Open Anyway*.
+- **Windows:** run `irm https://raw.githubusercontent.com/LinanHuang004/paper-reading-tracker/main/install.ps1 | iex` in PowerShell, or download the zip and double-click `PaperReader.bat`.
+- Your data lives in `~/PaperReader`.
+
+**From source:** run `npm install && npm start`, then open http://localhost:8787.
+
+**Docker:** edit `ACCESS_KEY` in `docker-compose.yml`, then run `docker compose up -d`.
 
 Configuration is done through environment variables or a `.env` file (see the table above and `.env.example`). If you expose it on the internet, put it behind an HTTPS reverse proxy and set `REQUIRE_KEY=1`. The UI is currently Chinese-only; translations are welcome.
 

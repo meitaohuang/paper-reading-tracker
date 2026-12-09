@@ -4,3 +4,6 @@ data
 .git
 *.command
 docs
+dist
+scripts
+packaging

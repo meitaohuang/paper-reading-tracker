@@ -7,7 +7,8 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createVocabSync } from './vocab-sync.js';
 import * as online from './online.js';
 
@@ -31,7 +32,17 @@ const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 const PORT = Number(env.PORT || 8787);
 const HOST = env.HOST || '0.0.0.0';
 const PAPERS_DIR = env.PAPERS_DIR || path.join(os.homedir(), 'Papers'); // 第一次启动时默认扫描/保存 PDF 的文件夹
-const REQUIRE_KEY = flag(env.REQUIRE_KEY); // 部署到服务器（尤其在反向代理后面）时打开：本机访问也需要密钥
+const REQUIRE_KEY = flag(env.REQUIRE_KEY);
+const PACKAGED = flag(env.PACKAGED);         // 一键安装包里运行（可以从网页里退出）
+const OPEN_BROWSER = flag(env.OPEN_BROWSER); // 启动后自动打开浏览器
+
+// 用系统默认程序打开网址或文件夹
+function openWithSystem(target) {
+  const [cmd, args] = process.platform === 'darwin' ? ['open', [target]]
+    : process.platform === 'win32' ? (/^https?:/.test(target) ? ['cmd', ['/c', 'start', '', target]] : ['explorer', [target]])
+    : ['xdg-open', [target]];
+  try { spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true }).unref(); } catch {}
+} // 部署到服务器（尤其在反向代理后面）时打开：本机访问也需要密钥
 // 可选：英语词汇本联动（需要兼容格式的词汇本，见 README）。不设置就关闭
 const vocab = env.VOCAB_DIR ? createVocabSync(path.resolve(ROOT, env.VOCAB_DIR), env.VOCAB_START_DATE) : null;
 
@@ -106,7 +117,7 @@ function localDate(d = new Date()) {
 // ---------------------------------------------------------------- 扫描与 PDF 元数据
 let pdfjs = null;
 async function getPdfjs() {
-  if (!pdfjs) pdfjs = await import(path.join(PDFJS, 'pdf.mjs'));
+  if (!pdfjs) pdfjs = await import(pathToFileURL(path.join(PDFJS, 'pdf.mjs')).href);
   return pdfjs;
 }
 
@@ -361,7 +372,8 @@ function publicState(req) {
   const { fileIndex, ...rest } = db;
   const config = { ...rest.config };
   if (!isLocal(req)) delete config.token;
-  return { ...rest, config, lanUrls: isLocal(req) ? lanUrls() : [], isLocal: isLocal(req) };
+  const local = isLocal(req);
+  return { ...rest, config, lanUrls: local ? lanUrls() : [], isLocal: local, packaged: PACKAGED, dataFile: local ? DB_FILE : undefined };
 }
 
 const EDITABLE_PAPER = ['title', 'authors', 'year', 'venue', 'arxivId', 'doi', 'url', 'abstract', 'tags', 'projects', 'status', 'rating', 'lastPage', 'maxPage', 'numPages', 'notes', 'openedAt', 'finishedAt'];
@@ -390,6 +402,9 @@ function safeJoin(base, rel) {
 async function handle(req, res) {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
+
+  // 用来判断这个端口上是不是已经开着一个读论文（不含任何数据）
+  if (p === '/api/ping') return send(res, 200, { app: 'paper-reader' });
 
   // ---- 访问控制：本机直接放行；局域网设备需要 key（首次带 ?key=，之后用 cookie）
   if (!isLocal(req)) {
@@ -565,6 +580,24 @@ async function handle(req, res) {
     return send(res, 200, db.config);
   }
 
+  // 在访达 / 资源管理器里打开论文文件夹（只限本机）
+  if (req.method === 'POST' && p === '/api/reveal') {
+    if (!isLocal(req)) return send(res, 403, { error: '只能在运行服务的电脑上打开文件夹' });
+    const dir = expandHome(db.config.uploadDir || db.config.folders[0] || PAPERS_DIR);
+    await fsp.mkdir(dir, { recursive: true }).catch(() => {});
+    openWithSystem(dir);
+    return send(res, 200, { ok: true, dir });
+  }
+
+  // 退出程序（只限本机）
+  if (req.method === 'POST' && p === '/api/quit') {
+    if (!isLocal(req)) return send(res, 403, { error: '只能在运行服务的电脑上退出' });
+    await saveNow();
+    send(res, 200, { ok: true });
+    setTimeout(() => process.exit(0), 300);
+    return;
+  }
+
   if (req.method === 'GET' && p === '/api/export') {
     return send(res, 200, JSON.stringify(db, null, 1), { 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="paper-reader-backup-${localDate()}.json"` });
   }
@@ -588,7 +621,20 @@ const server = http.createServer((req, res) => {
     if (!res.headersSent) send(res, e.status || 500, { error: e.message });
   });
 });
+server.on('error', async e => {
+  if (e.code !== 'EADDRINUSE') throw e;
+  // 端口被占用：如果是已经开着的读论文，直接打开浏览器就行
+  const mine = await fetch(`http://127.0.0.1:${PORT}/api/ping`).then(r => r.json()).then(j => j.app === 'paper-reader').catch(() => false);
+  if (mine) {
+    console.log(`读论文已经在运行，打开 http://localhost:${PORT}`);
+    if (OPEN_BROWSER) openWithSystem(`http://localhost:${PORT}`);
+    process.exit(0);
+  }
+  console.error(`端口 ${PORT} 被别的程序占用了。可以设置环境变量 PORT 换一个端口。 / Port ${PORT} is in use; set PORT to another port.`);
+  process.exit(1);
+});
 server.listen(PORT, HOST, async () => {
+  if (OPEN_BROWSER) openWithSystem(`http://localhost:${PORT}`);
   console.log(`\n📚 读论文 · Paper Reading Tracker`);
   if (!REQUIRE_KEY) console.log(`   本机 / this computer:  http://localhost:${PORT}`);
   if (fs.existsSync('/.dockerenv')) console.log(`   访问地址 / open: http://<服务器IP / server IP>:<映射端口 / mapped port>/?key=${db.config.token}`);

@@ -55,6 +55,8 @@ export const api = {
   },
   async onlineSearch(q) { return req('POST', '/api/online/search', { q }); },
   async onlineImport(result, project) { const r = await req('POST', '/api/online/import', { result, project }); await api.load(); return r; },
+  async reveal() { return req('POST', '/api/reveal'); },
+  async quit() { return req('POST', '/api/quit'); },
   async config(patch) { await req('PATCH', '/api/config', patch); await api.load(); },
 };
 
