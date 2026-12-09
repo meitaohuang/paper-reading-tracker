@@ -1,5 +1,10 @@
 # 📚 读论文 · Paper Reading Tracker
 
+[![GitHub stars](https://img.shields.io/github/stars/LinanHuang004/paper-reading-tracker?style=flat&logo=github&label=Stars)](https://github.com/LinanHuang004/paper-reading-tracker/stargazers)
+[![Downloads](https://img.shields.io/github/downloads/LinanHuang004/paper-reading-tracker/total?style=flat&label=Downloads&color=0e9384)](https://github.com/LinanHuang004/paper-reading-tracker/releases)
+[![Gitee stars](https://gitee.com/linanhuang/paper-reading-tracker/badge/star.svg?theme=white)](https://gitee.com/linanhuang/paper-reading-tracker/stargazers)
+[![Latest release](https://img.shields.io/github/v/release/LinanHuang004/paper-reading-tracker?style=flat&label=最新版)](https://github.com/LinanHuang004/paper-reading-tracker/releases/latest)
+
 **一个自己部署的论文阅读管理工具：PDF 多色高亮、评论、问题、生词翻译，加上论文库管理和阅读统计。电脑和 iPad 共用同一份数据，所有内容都在你自己的电脑上。**
 
 A self-hosted paper reading tracker: multi-color PDF highlights, comments, questions and inline vocabulary translations, plus a paper library and reading stats. Use it on your computer and on your iPad over Wi‑Fi — all data stays on your machine. *(中文 / English interface — see [English](#english) below.)*
