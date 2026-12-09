@@ -236,6 +236,8 @@ Configuration is done through environment variables or a `.env` file (see the ta
 
 The interface is available in English and Chinese. It follows your browser language by default; switch it with the *中 / EN* button in the top-right corner.
 
+![Demo: highlight, save a word, hover translation, flashcard review, reading stats](docs/demo-en.gif)
+
 ![Reader](docs/reader-en.png)
 
 ![Dashboard](docs/dashboard-en.png)
