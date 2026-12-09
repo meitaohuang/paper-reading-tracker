@@ -240,6 +240,9 @@ const EN = {
   '移除选中的论文': 'Remove selected papers',
 
   // 生词页和批注汇总 / vocabulary & annotations
+  '📖 生词': '📖 Vocabulary',
+  '全部生词 →': 'All words →',
+  '还没有生词。读论文时选中不认识的单词，按 W 或点「译 生词」就会出现在这里，可以用卡片复习。': 'No words yet. Select an unfamiliar word while reading and press W (or click “Word”); it shows up here for flashcard review.',
   "每天读 1 分钟以上、写一条批注或复习生词就算": "Read 1+ min, add a note, or review words",
   "开始复习": "Start review",
   "{n} 个待复习": "{n} to review",

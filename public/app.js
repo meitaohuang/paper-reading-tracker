@@ -70,18 +70,26 @@ function viewDashboard() {
       ${tile(tr('今天阅读'), fmtMin(act[today()]?.seconds), `${act[today()]?.papers?.length || 0} ${tr('篇论文')}`)}
       ${tile(tr('连续阅读'), `${streakDays()} ${tr('天')}`, tr('每天读 1 分钟以上、写一条批注或复习生词就算'))}
       ${tile(tr('本周'), fmtMin(weekSec), tr('读完 {n} 篇', { n: weekDone }))}
-      <a class="tile wordtile" href="${wc.todo ? '#/words?review' : '#/words'}"><div class="tlabel">${tr('生词')}${wc.todo ? `<span class="tgo">▶ ${tr('开始复习')}</span>` : ''}</div>
-        <div class="tvalue">${wc.todo ? tr('{n} 个待复习', { n: wc.todo }) : wc.total ? '👍' : '0'}</div>
-        <div class="tsub">${wc.total ? tr('已掌握 {a} / {b}', { a: wc.mastered, b: wc.total }) + (act[today()]?.reviews ? ' · ' + tr('今天复习了 {n} 次', { n: act[today()].reviews }) : '') : tr('读论文时按 W 标记生词')}</div>
-        ${wc.total ? `<div class="wordbar"><i style="flex:${wc.mastered};background:#0e9384"></i><i style="flex:${wc.learning + wc.due};background:#7cc4f5"></i><i style="flex:${wc.new};background:var(--line)"></i></div>` : ''}</a>
       ${tile(tr('论文总数'), papers.length, `<span class="sw" style="--c:${STATUS_COLORS.done}"></span>${tr('已读')} ${cnt.done} · <span class="sw" style="--c:${STATUS_COLORS.reading}"></span>${tr('在读')} ${cnt.reading} · <span class="sw" style="--c:${STATUS_COLORS.unread}"></span>${tr('待读')} ${cnt.unread}`)}
       ${tile(tr('批注'), anns.length, `<a href="#/notes?type=question">${openQ.length} ${tr('个问题没解决')}</a>`)}
     </div>
 
-    <section class="card">
+    <div class="heatrow">
+    <section class="card heatcard">
       <div class="cardhead"><h2>${tr('阅读热力图')}</h2><span class="muted">${tr('最近 26 周，每天的阅读时长')}</span></div>
       ${heatmap()}
     </section>
+    <section class="card wordcard">
+      <div class="cardhead"><h2>${tr('📖 生词')}</h2><a href="#/words" class="muted">${tr('全部生词 →')}</a></div>
+      ${wc.total ? `
+        <div class="wbig">${wc.todo ? tr('今天有 {n} 个词要复习', { n: wc.todo }) : tr('今天的复习都完成了 👍')}</div>
+        <div class="wordbar"><i style="flex:${wc.mastered};background:#0e9384"></i><i style="flex:${wc.learning + wc.due};background:#7cc4f5"></i><i style="flex:${wc.new};background:var(--line)"></i></div>
+        <div class="muted small">${tr('已掌握 {a} · 学习中 {b} · 新词 {c}', { a: wc.mastered, b: wc.learning + wc.due, c: wc.new })}${act[today()]?.reviews ? ' · ' + tr('今天复习了 {n} 次', { n: act[today()].reviews }) : ''}</div>
+        <ul class="recentwords">${vocabEntries().sort((x, y) => y.first.localeCompare(x.first)).slice(0, 3).map(e => `<li><b>${esc(e.word)}</b><span class="muted">${esc(e.trans || tr('（还没写翻译）'))}</span></li>`).join('')}</ul>
+        <div class="btnrow">${wc.todo ? `<a class="btn primary" href="#/words?review">▶ ${tr('开始复习')}</a>` : `<a class="btn" href="#/words?review=all">${tr('随便练练')}</a>`}</div>`
+      : `<p class="muted">${tr('还没有生词。读论文时选中不认识的单词，按 W 或点「译 生词」就会出现在这里，可以用卡片复习。')}</p><a class="btn" href="#/words">${tr('＋ 添加生词')}</a>`}
+    </section>
+    </div>
 
     <div class="grid2">
       <section class="card">
