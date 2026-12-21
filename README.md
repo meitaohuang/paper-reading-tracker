@@ -11,6 +11,8 @@ A self-hosted paper reading tracker: multi-color PDF highlights, comments, quest
 
 **👉 [下载安装（Mac / Windows，不需要懂电脑）](#安装不需要懂电脑3-分钟)**　　🇨🇳 **国内用户：[Gitee 镜像](https://gitee.com/linanhuang/paper-reading-tracker)，下载更快，安装方法见下面每一步的「国内」那一行。**
 
+📝 **[查看更新记录 / Changelog](CHANGELOG.md)**
+
 ⭐ **觉得有用的话，请在右上角点个 Star 支持一下！** 这也能让我知道有多少人在用（转发安装包的朋友也欢迎来点一下）。  
 ⭐ *If you find it useful, please give it a Star — it's the only way I can tell how many people use it.*
 
