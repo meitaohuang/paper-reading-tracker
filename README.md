@@ -21,6 +21,7 @@ A self-hosted paper reading tracker: multi-color PDF highlights, comments, quest
 - **阅读与批注**
   - 选中文字后，可以用 4 种颜色高亮，或者写 💬 评论、❓ 问题。每个颜色按钮上直接写着它的含义（默认是「重点 / 方法 / 实验/结果 / 没看懂」），颜色和名字都可以点 ⚙ 自己改；评论、问题、生词的颜色也可以改。
   - 问题可以补上答案，并标记为“已解决”。
+  - **页边便签**：不需要选中文字，点工具栏里的「便签」，再点 PDF 页面上的任意位置，就能记下自己的背景知识、联想或补充。正文上平时只显示一个小图标，点击才展开内容；图标可以拖动调整位置。
   - **译 生词**：选中不认识的单词，写下翻译。平时单词下面只有一条点线标记，不会挡住原文；鼠标放上去（iPad 上点一下）就会显示翻译。也可以点工具栏的「译」一直显示所有翻译。
   - 自动记住读到第几页，并统计阅读时长。
   - 支持双指缩放。
@@ -213,6 +214,7 @@ Docker 镜像默认开启 `REQUIRE_KEY=1`，所有访问都需要密钥。
 - **Read & annotate PDFs**:
   - Highlight in 4 colors. Each color button shows its meaning; click ⚙ to change the colors and names, and the colors of comments, questions and words.
   - Add comments and questions in distinct colors. Questions can be answered and marked as resolved.
+  - Place free-position sticky notes anywhere on a PDF page without selecting text. Only a small draggable icon stays visible; click it to open the note.
   - Mark unfamiliar words with a translation or gloss. The word gets a subtle dotted underline, and the translation pops up when you hover (or tap on iPad).
 - **Library**:
   - Add papers by watching folders (subfolders become tags), uploading or dragging in PDFs, or pointing to local files. A papers folder (`PaperReader/Papers`) is created for you; drop PDFs or a whole existing folder into it, or pick other folders in Settings with a folder picker. Moving a PDF keeps its annotations.

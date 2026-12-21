@@ -277,7 +277,7 @@ function viewLibrary(params) {
       <div class="listhead"><label><input type="checkbox" class="selall" ${ps.length && ps.every(p => libState.selected.has(p.id)) ? 'checked' : ''}> ${tr('{n} 篇', { n: ps.length })}</label></div>
       ${ps.map(p => {
         const a = annsOf(p.id);
-        const c = { highlight: 0, comment: 0, question: 0, open: 0 };
+        const c = { highlight: 0, comment: 0, question: 0, sticky: 0, open: 0 };
         a.forEach(x => { c[x.type]++; if (x.type === 'question' && !x.resolved) c.open++; });
         return `
         <div class="prow${p.missing ? ' missing' : ''}" data-id="${p.id}">
@@ -290,7 +290,7 @@ function viewLibrary(params) {
           <div class="pside">
             <span class="status s-${p.status}"><i style="--c:${STATUS_COLORS[p.status]}"></i>${STATUS[p.status]}</span>
             <div class="progress" title="${tr('读到第 {a}/{b} 页', { a: p.maxPage || 0, b: p.numPages })}"><span style="width:${progressOf(p)}%"></span></div>
-            <div class="anncount small muted">${c.highlight ? `<span>■ ${c.highlight}</span>` : ''}${c.comment ? `<span>💬 ${c.comment}</span>` : ''}${c.question ? `<span class="${c.open ? 'qopen' : ''}">❓ ${c.open ? `${c.open}/` : ''}${c.question}</span>` : ''}</div>
+            <div class="anncount small muted">${c.sticky ? `<span>📝 ${c.sticky}</span>` : ''}${c.highlight ? `<span>■ ${c.highlight}</span>` : ''}${c.comment ? `<span>💬 ${c.comment}</span>` : ''}${c.question ? `<span class="${c.open ? 'qopen' : ''}">❓ ${c.open ? `${c.open}/` : ''}${c.question}</span>` : ''}</div>
           </div>
         </div>`;
       }).join('')}` : `<div class="empty">${Object.keys(store.state.papers).length ? tr('没有符合条件的论文') : tr('还没有论文。') + '<br>' + tr('把 PDF 拖进 {dirs}，再点「重新扫描」；或者直接上传。', { dirs: `<code>${esc(store.state.config.uploadDir)}</code>` }) + (store.state.isLocal ? `<div class="btnrow center"><button class="btn primary" data-act="reveal">${tr('📂 打开论文文件夹')}</button><button class="btn" data-act="scan">🔄 ${tr('重新扫描')}</button></div>` : '')}</div>`;
@@ -436,6 +436,7 @@ function viewLibrary(params) {
 // ================================================================ 批注汇总
 // 每条批注都可以直接改内容、改类型/颜色、删除（可撤销）；问题和评论也可以不选原文直接添加
 function typeOptions(a) {
+  if (a.type === 'sticky') return `<option value="sticky" selected>${tr('📝 便签')}</option>`;
   const opts = [['question', tr('❓ 问题')], ['comment', tr('💬 评论')],
     ...store.state.config.highlightColors.map(c => [`highlight:${c.key}`, `■ ${tr('高亮 ·')} ${tr(c.label)}`]), ['word', tr('译 生词')]];
   const cur = a.type === 'highlight' ? `highlight:${a.color}` : a.type;
@@ -495,6 +496,7 @@ function viewNotes(params) {
       <div class="seg-ctl">
         <a href="#/notes?type=question" class="${type === 'question' ? 'on' : ''}">${tr('❓ 问题')} ${total('question')}</a>
         <a href="#/notes?type=comment" class="${type === 'comment' ? 'on' : ''}">${tr('💬 评论')} ${total('comment')}</a>
+        <a href="#/notes?type=sticky" class="${type === 'sticky' ? 'on' : ''}">${tr('📝 便签')} ${total('sticky')}</a>
         <a href="#/notes?type=highlight" class="${type === 'highlight' ? 'on' : ''}">${tr('■ 高亮')} ${total('highlight')}</a>
         <a href="#/words">${tr('译 生词本')} ${vocabEntries().length} →</a>
       </div>
@@ -502,16 +504,16 @@ function viewNotes(params) {
       ${type === 'highlight' ? `<span class="muted small">${hlList.map(c => `<span class="sw" style="--c:${c.color}"></span>${esc(tr(c.label))}`).join('　')}</span>` : ''}
       ${canAdd ? `<button class="btn sm primary" data-add="">${type === 'question' ? tr('＋ 添加问题') : tr('＋ 添加评论')}</button>` : ''}
     </div>
-    ${anns.length ? `<p class="muted small">${tr('可以直接在这里修改内容、换类型或颜色、删除；改动会同步到论文里。')}</p>` : `<div class="empty">${type === 'question' && filter === 'open' ? tr('没有未解决的问题 👍') : tr('这里还是空的。读论文的时候选中文字就可以添加。')}</div>`}
+    ${anns.length ? `<p class="muted small">${type === 'sticky' ? tr('可以直接修改便签内容或删除；点击页码可以回到论文中的位置。') : tr('可以直接在这里修改内容、换类型或颜色、删除；改动会同步到论文里。')}</p>` : `<div class="empty">${type === 'question' && filter === 'open' ? tr('没有未解决的问题 👍') : type === 'sticky' ? tr('这里还没有便签。阅读论文时点工具栏里的「便签」，再点页面上的任意位置。') : tr('这里还是空的。读论文的时候选中文字就可以添加。')}</div>`}
     ${Object.entries(byPaper).sort((a, b) => b[1].length - a[1].length).map(([pid, list]) => `
       <section class="card">
         <div class="cardhead"><h2><a href="#/read/${pid}">${esc(store.state.papers[pid].title)}</a></h2><span class="muted">${tr('{n} 条', { n: list.length })}</span>${canAdd ? `<button class="btn sm ghost" data-add="${pid}" title="${type === 'question' ? tr('＋ 添加问题') : tr('＋ 添加评论')}">＋</button>` : ''}</div>
         ${list.sort((a, b) => a.page - b.page).map(a => `
           <div class="noteitem" data-ann="${a.id}" style="--c:${colorOf(a)}">
             <div class="annmeta"><span class="tag" style="--c:${colorOf(a)}">${esc(labelOf(a))}</span><a class="muted small" href="#/read/${pid}?ann=${a.id}">p.${a.page} ${tr('去原文 →')}</a>
-              <span class="noteacts"><select class="anntype" title="${tr('换类型或颜色')}">${typeOptions(a)}</select><button class="btn sm ghost danger" data-del title="${tr('删除')}">🗑</button></span></div>
+              <span class="noteacts">${a.type === 'sticky' ? '' : `<select class="anntype" title="${tr('换类型或颜色')}">${typeOptions(a)}</select>`}<button class="btn sm ghost danger" data-del title="${tr('删除')}">🗑</button></span></div>
             ${a.text ? `<blockquote style="--c:${colorOf(a)}">${esc(a.text)}</blockquote>` : ''}
-            <textarea data-k="note" rows="${a.note ? 2 : 1}" placeholder="${type === 'question' ? tr('问题') : type === 'comment' ? tr('评论') : tr('备注（可选）')}">${esc(a.note)}</textarea>
+            <textarea data-k="note" rows="${a.note ? 2 : 1}" placeholder="${type === 'question' ? tr('问题') : type === 'comment' ? tr('评论') : type === 'sticky' ? tr('便签内容') : tr('备注（可选）')}">${esc(a.note)}</textarea>
             ${type === 'question' ? `<textarea data-k="answer" rows="${a.answer ? 2 : 1}" placeholder="${tr('答案…')}">${esc(a.answer)}</textarea>
               <label class="resolve"><input type="checkbox" ${a.resolved ? 'checked' : ''}> ${tr('已解决')}</label>` : ''}
           </div>`).join('')}

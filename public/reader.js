@@ -7,12 +7,13 @@ import { api, store, esc, STATUS, annsOf, progressOf, fmtMin, toast, toastUndo, 
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/legacy/build/pdf.worker.mjs';
 
-export const TYPE_DEFAULTS = { comment: '#257de0', question: '#e5484d', word: '#0e9384' };
+export const TYPE_DEFAULTS = { comment: '#257de0', question: '#e5484d', word: '#0e9384', sticky: '#d58a00' };
 const typeColor = k => store.state.config.typeColors?.[k] || TYPE_DEFAULTS[k];
 export const ANN_TYPES = {
   comment: { label: tr('评论'), get color() { return typeColor('comment'); }, icon: '💬' },
   question: { label: tr('问题'), get color() { return typeColor('question'); }, icon: '❓' },
   word: { label: tr('生词'), get color() { return typeColor('word'); }, icon: tr('译') },
+  sticky: { label: tr('便签'), get color() { return typeColor('sticky'); }, icon: '📝' },
 };
 export const hlColors = () => store.state.config.highlightColors;
 // 没有对应原文位置的批注（在「批注汇总」里直接添加的）放在那一页的顶部
@@ -50,6 +51,7 @@ export async function openReader(root, paperId, { annId } = {}) {
         <button class="btn ghost icon" data-act="zoomin" title="${tr('放大')}">+</button>
         <select class="statussel">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
         <button class="btn ghost transtoggle" data-act="trans" title="${tr('一直显示所有生词翻译（关闭时鼠标放到生词上才显示）')}">${tr('译')}</button>
+        <button class="btn ghost stickytool" data-act="sticky" title="${tr('点击后，在页面任意位置放置便签')}">${tr('📝 便签')}</button>
         <button class="btn ghost" data-act="side" title="${tr('侧边栏')}">${tr('☰ 批注')}</button>
       </div>
     </header>
@@ -245,6 +247,7 @@ export async function openReader(root, paperId, { annId } = {}) {
   on(document, 'visibilitychange', () => { if (document.visibilityState === 'hidden') { api.activity(paperId, pendingSeconds); pendingSeconds = 0; saveProgress.flush(); } });
 
   // ------------------------------------------------------------ 批注绘制
+  let stickyMode = false;
   function drawAnns() {
     for (const p of pages) { p.hl.innerHTML = ''; p.mk.innerHTML = ''; }
     const anns = annsOf(paperId);
@@ -254,6 +257,18 @@ export async function openReader(root, paperId, { annId } = {}) {
       for (const r of rectsOf(a)) {
         const p = pages[r.page - 1];
         if (!p) continue;
+        if (a.type === 'sticky') {
+          const m = document.createElement('button');
+          m.className = 'sticky-pin';
+          m.dataset.ann = a.id;
+          m.style.left = `${r.x * 100}%`;
+          m.style.top = `${r.y * 100}%`;
+          m.style.setProperty('--c', color);
+          m.textContent = '📝';
+          m.title = a.note || tr('空白便签');
+          p.mk.appendChild(m);
+          break;
+        }
         const d = document.createElement('div');
         d.className = `hl hl-${a.type}${a.type === 'question' && a.resolved ? ' resolved' : ''}${a.type === 'word' && wordStatus(norm(a.text)) === 'mastered' ? ' mastered' : ''}`;
         d.dataset.ann = a.id;
@@ -438,6 +453,14 @@ export async function openReader(root, paperId, { annId } = {}) {
     return api.createAnn(a);
   }
 
+  function setStickyMode(on) {
+    stickyMode = on;
+    readerEl.classList.toggle('placing-sticky', on);
+    el('.stickytool').classList.toggle('on', on);
+    el('.stickytool').textContent = on ? tr('在页面上点一下…') : tr('📝 便签');
+    if (on) { hidePop(); hideSelbar(); window.getSelection()?.removeAllRanges(); }
+  }
+
   // 键盘快捷键（按 ? 查看全部）
   const keyOf = e => (e.key.length === 1 ? e.key.toLowerCase() : e.key);
   on(document, 'keydown', e => {
@@ -463,12 +486,12 @@ export async function openReader(root, paperId, { annId } = {}) {
       const a = store.state.annotations[popAnn];
       const i = Number(k) - 1;
       if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); return removeAnn(popAnn); }
-      if (colors[i]) { e.preventDefault(); return pop.querySelector(`[data-set-hl="${colors[i].key}"]`)?.click(); }
-      if (typeKeys[k]) { e.preventDefault(); return pop.querySelector(`[data-set-type="${typeKeys[k]}"]`)?.click(); }
+      if (a?.type !== 'sticky' && colors[i]) { e.preventDefault(); return pop.querySelector(`[data-set-hl="${colors[i].key}"]`)?.click(); }
+      if (a?.type !== 'sticky' && typeKeys[k]) { e.preventDefault(); return pop.querySelector(`[data-set-type="${typeKeys[k]}"]`)?.click(); }
       if (k === 'r' && a?.type === 'question') { e.preventDefault(); api.updateAnn(popAnn, { resolved: !a.resolved }).then(() => { toast(a.resolved ? tr('已改回未解决') : tr('✓ 已解决')); openPop(a.id); }); return; }
       if (k === 'Enter' || k === 'e') { e.preventDefault(); const t = pop.querySelector('.popnote'); t?.focus(); t?.setSelectionRange(t.value.length, t.value.length); return; }
     }
-    if (k === 'Escape') { hidePop(); hideSelbar(); return; }
+    if (k === 'Escape') { hidePop(); hideSelbar(); setStickyMode(false); return; }
     // 3) 阅读：← → 翻页，+ - 缩放，0 适应宽度，G 跳到页码，S 侧边栏，T 常显翻译
     const cur = Number(el('.pageinput').value) || 1;
     if (k === 'ArrowRight') { e.preventDefault(); jumpToPage(cur + 1); }
@@ -499,6 +522,43 @@ export async function openReader(root, paperId, { annId } = {}) {
     if (tl) tl.classList.add('selecting');
   });
   on(document, 'pointerup', () => pagesEl.querySelectorAll('.textLayer.selecting').forEach(t => t.classList.remove('selecting')));
+
+  // 便签图标可以在当前页内自由拖动；松手后保存比例坐标
+  let suppressStickyClick = false;
+  on(pagesEl, 'pointerdown', e => {
+    const pin = e.target.closest('.sticky-pin');
+    if (!pin) return;
+    const a = store.state.annotations[pin.dataset.ann];
+    const pageEl = pin.closest('.page');
+    if (!a || !pageEl) return;
+    e.preventDefault();
+    const startX = e.clientX, startY = e.clientY;
+    let moved = false;
+    pin.setPointerCapture?.(e.pointerId);
+    const move = ev => {
+      const b = pageEl.getBoundingClientRect();
+      const x = Math.min(.985, Math.max(.015, (ev.clientX - b.left) / b.width));
+      const y = Math.min(.985, Math.max(.015, (ev.clientY - b.top) / b.height));
+      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 4) moved = true;
+      if (moved) { pin.style.left = `${x * 100}%`; pin.style.top = `${y * 100}%`; }
+    };
+    const up = async ev => {
+      pin.removeEventListener('pointermove', move);
+      pin.removeEventListener('pointerup', up);
+      pin.removeEventListener('pointercancel', up);
+      if (!moved) return;
+      suppressStickyClick = true;
+      const b = pageEl.getBoundingClientRect();
+      const round = v => Math.round(v * 1e5) / 1e5;
+      const x = round(Math.min(.985, Math.max(.015, (ev.clientX - b.left) / b.width)));
+      const y = round(Math.min(.985, Math.max(.015, (ev.clientY - b.top) / b.height)));
+      await api.updateAnn(a.id, { page: Number(pageEl.dataset.page), rects: [{ page: Number(pageEl.dataset.page), x, y, w: 0, h: 0 }] });
+      setTimeout(() => { suppressStickyClick = false; }, 0);
+    };
+    pin.addEventListener('pointermove', move);
+    pin.addEventListener('pointerup', up);
+    pin.addEventListener('pointercancel', up);
+  });
 
   // ------------------------------------------------------------ 点击已有批注
   function annAt(e, filter = () => true) {
@@ -532,11 +592,25 @@ export async function openReader(root, paperId, { annId } = {}) {
   }, { passive: true });
   on(pagesEl, 'pointerleave', () => showTransFor(null));
 
-  on(pagesEl, 'click', e => {
-    const m = e.target.closest('.marker, .trans');
+  on(pagesEl, 'click', async e => {
+    const m = e.target.closest('.marker, .trans, .sticky-pin');
+    if (m?.classList.contains('sticky-pin') && suppressStickyClick) return;
     if (m) { openPop(m.dataset.ann); return; }
     const s = window.getSelection();
     if (s && !s.isCollapsed) return;
+    if (stickyMode) {
+      const pageEl = e.target.closest('.page');
+      if (!pageEl) return;
+      const b = pageEl.getBoundingClientRect();
+      const round = v => Math.round(v * 1e5) / 1e5;
+      const x = round(Math.min(.985, Math.max(.015, (e.clientX - b.left) / b.width)));
+      const y = round(Math.min(.985, Math.max(.015, (e.clientY - b.top) / b.height)));
+      const page = Number(pageEl.dataset.page);
+      const a = await createAnn({ paperId, type: 'sticky', page, text: '', note: '', rects: [{ page, x, y, w: 0, h: 0 }] });
+      setStickyMode(false);
+      openPop(a.id, { focus: true });
+      return;
+    }
     const hit = annAt(e);
     // iPad：第一次点生词只显示翻译，再点翻译才打开编辑
     if (hit && hit.type === 'word' && lastPointer !== 'mouse' && hit.note.trim() && shownTrans !== hit.id) { hidePop(); showTransFor(hit.id); return; }
@@ -551,7 +625,7 @@ export async function openReader(root, paperId, { annId } = {}) {
     if (!a) return;
     popAnn = id;
     hideSelbar();
-    const typeBtns = `
+    const typeBtns = a.type === 'sticky' ? '' : `
       ${hlColors().map((c, i) => `<button class="hlbtn${a.type === 'highlight' && a.color === c.key ? ' on' : ''}" data-set-hl="${c.key}" style="--c:${c.color};--ink:${inkOn(c.color)}" title="${esc(tr(c.label))}（${i + 1}）">${esc(tr(c.label))}<kbd>${i + 1}</kbd></button>`).join('')}
       <button class="hlgear" data-act="hlcfg" title="${tr('修改高亮颜色和含义')}">⚙</button>
       <span class="sep"></span>
@@ -561,12 +635,12 @@ export async function openReader(root, paperId, { annId } = {}) {
     const isQ = a.type === 'question';
     pop.innerHTML = `
       <div class="pophead" style="--c:${colorOf(a)}"><span class="poptype">${esc(labelOf(a))}</span><span class="muted">${tr('第 {n} 页', { n: a.page })}</span><button class="btn ghost icon sm" data-act="close">×</button></div>
-      <blockquote style="--c:${colorOf(a)}">${esc(a.text)}</blockquote>
+      ${a.text ? `<blockquote style="--c:${colorOf(a)}">${esc(a.text)}</blockquote>` : ''}
       ${a.type === 'word' ? vocabStatus(a) + wordReviewHtml(a) : ''}
-      <textarea class="popnote${a.type === 'word' ? ' oneline' : ''}" rows="${a.type === 'word' ? 1 : 3}" placeholder="${isQ ? tr('写下你的问题…') : a.type === 'comment' ? tr('写下你的评论…') : a.type === 'word' ? tr('输入翻译，按回车完成') : tr('备注（可选）')}">${esc(a.note)}</textarea>
+      <textarea class="popnote${a.type === 'word' ? ' oneline' : ''}" rows="${a.type === 'word' ? 1 : a.type === 'sticky' ? 5 : 3}" placeholder="${isQ ? tr('写下你的问题…') : a.type === 'comment' ? tr('写下你的评论…') : a.type === 'word' ? tr('输入翻译，按回车完成') : a.type === 'sticky' ? tr('写下你的补充、联想或背景知识…') : tr('备注（可选）')}">${esc(a.note)}</textarea>
       ${isQ ? `<textarea class="popanswer" rows="2" placeholder="${tr('弄懂了？写下答案…')}">${esc(a.answer)}</textarea>
       <label class="resolve"><input type="checkbox" ${a.resolved ? 'checked' : ''}> ${tr('已解决')}</label>` : ''}
-      <div class="poptypes">${typeBtns}</div>
+      ${typeBtns ? `<div class="poptypes">${typeBtns}</div>` : ''}
       <div class="popfoot"><button class="btn danger sm" data-act="del">${tr('删除')}</button><span class="savehint muted"></span></div>`;
     pop.classList.remove('hidden');
     positionPop(a);
@@ -631,7 +705,7 @@ export async function openReader(root, paperId, { annId } = {}) {
     if (b.dataset.setType) { await api.updateAnn(id, { type: b.dataset.setType }); openPop(id, { focus: true }); }
   });
   on(document, 'pointerdown', e => {
-    if (popAnn && !pop.contains(e.target) && !e.target.closest('.marker, .trans, .hl, .annitem')) {
+    if (popAnn && !pop.contains(e.target) && !e.target.closest('.marker, .trans, .sticky-pin, .hl, .annitem')) {
       // 点在页面其它地方：交给 click 处理（可能是另一条批注）
       if (!e.target.closest('.page')) hidePop();
     }
@@ -668,18 +742,18 @@ export async function openReader(root, paperId, { annId } = {}) {
     const p = store.state.papers[paperId];
     if (sideTab === 'anns') {
       const all = annsOf(paperId).sort((a, b) => a.page - b.page || rectsOf(a)[0].y - rectsOf(b)[0].y);
-      const counts = { all: all.length, highlight: 0, comment: 0, question: 0, word: 0, open: 0 };
+      const counts = { all: all.length, highlight: 0, comment: 0, question: 0, word: 0, sticky: 0, open: 0 };
       for (const a of all) { counts[a.type]++; if (a.type === 'question' && !a.resolved) counts.open++; }
       const list = all.filter(a => annFilter === 'all' || (annFilter === 'open' ? a.type === 'question' && !a.resolved : a.type === annFilter));
       sideBody.innerHTML = `
         <div class="filters">
-          ${[['all', tr('全部')], ['highlight', tr('高亮')], ['comment', tr('评论')], ['question', tr('问题')], ['open', tr('未解决')], ['word', tr('生词')]].map(([k, v]) => `<button class="chip${annFilter === k ? ' on' : ''}" data-filter="${k}">${v} <b>${counts[k]}</b></button>`).join('')}
+          ${[['all', tr('全部')], ['sticky', tr('便签')], ['highlight', tr('高亮')], ['comment', tr('评论')], ['question', tr('问题')], ['open', tr('未解决')], ['word', tr('生词')]].map(([k, v]) => `<button class="chip${annFilter === k ? ' on' : ''}" data-filter="${k}">${v} <b>${counts[k]}</b></button>`).join('')}
         </div>
         ${list.length ? '' : `<div class="empty small">${all.length ? tr('没有符合条件的批注') : tr('选中 PDF 里的文字，就可以高亮、写评论或者提问题。<br><br>电脑上还可以用快捷键：<kbd>1</kbd>-<kbd>4</kbd> 高亮，<kbd>C</kbd> 评论，<kbd>Q</kbd> 问题，<kbd>W</kbd> 生词。按 <kbd>?</kbd> 查看全部快捷键。')}</div>`}
         <div class="annlist">${list.map(a => `
           <div class="annitem${a.type === 'question' && a.resolved ? ' resolved' : ''}" data-ann="${a.id}" style="--c:${colorOf(a)}">
             <div class="annmeta"><span class="tag" style="--c:${colorOf(a)}">${a.type === 'highlight' ? '■' : ANN_TYPES[a.type].icon} ${esc(labelOf(a))}</span>${a.type === 'question' ? `<span class="qstate">${a.resolved ? tr('✓ 已解决') : tr('未解决')}</span>` : ''}<span class="muted">p.${a.page}</span></div>
-            ${a.type === 'word' ? `<div class="annword"><b>${esc(a.text)}</b> <span>${esc(a.note) || tr('<i class="muted">（还没写翻译）</i>')}</span></div>` : `<div class="annquote">${esc(a.text)}</div>
+            ${a.type === 'word' ? `<div class="annword"><b>${esc(a.text)}</b> <span>${esc(a.note) || tr('<i class="muted">（还没写翻译）</i>')}</span></div>` : a.type === 'sticky' ? `<div class="annnote">${esc(a.note) || tr('空白便签')}</div>` : `<div class="annquote">${esc(a.text)}</div>
             ${a.note ? `<div class="annnote">${esc(a.note)}</div>` : ''}`}
             ${a.answer ? `<div class="annanswer"><b>${tr('答：')}</b>${esc(a.answer)}</div>` : ''}
           </div>`).join('')}</div>`;
@@ -771,6 +845,7 @@ export async function openReader(root, paperId, { annId } = {}) {
     if (act === 'fit') setZoom('fit');
     if (act === 'side') setSide(!sideOpen);
     if (act === 'trans') setTrans(!showTrans);
+    if (act === 'sticky') setStickyMode(!stickyMode);
   });
   on(el('.donebanner'), 'click', async e => {
     const act = e.target.closest('[data-act]')?.dataset.act;
